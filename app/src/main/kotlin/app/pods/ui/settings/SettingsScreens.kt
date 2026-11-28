@@ -47,6 +47,7 @@ import app.pods.aap.NoiseMode
 import app.pods.aap.Step
 import app.pods.aap.toHex
 import app.pods.app
+import app.pods.presence.BleScanner
 import app.pods.data.PopupStyle
 import app.pods.service.PopupReason
 import app.pods.state.PodsState
@@ -84,14 +85,12 @@ fun PressHoldScreen(onBack: () -> Unit) {
     val app = LocalContext.current.app
     val state by app.repository.state.collectAsStateWithLifecycle()
     val c = app.controller
-    val mask = state.control(ControlCommand.LISTENING_MODE_CONFIGS.id) ?: NoiseMode.maskOf(
-        setOf(NoiseMode.NOISE_CANCELLATION, NoiseMode.TRANSPARENCY, NoiseMode.ADAPTIVE),
-    )
-    val cycle = NoiseMode.cycleFromMask(mask)
+    val settings by app.prefs.settings.collectAsStateWithLifecycle()
+    val cycle = settings.cycleModes
 
-    SubScreen("Press and Hold", onBack) {
+    SubScreen("Noise Control & Press", onBack) {
         item {
-            SettingsGroup("Noise Control Cycles Between", footer = "Pick at least two. Press and hold the stem to switch.") {
+            SettingsGroup("Switch Between", footer = "Pick at least two. Used when you press and hold the stem, and by the tile, widget and notification.") {
                 NoiseMode.entries.filter { it != NoiseMode.ADAPTIVE || state.model.hasAdaptive }.forEach { mode ->
                     val checked = mode in cycle
                     val canUncheck = cycle.size > 2
@@ -99,11 +98,8 @@ fun PressHoldScreen(onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = RoundedCornerShape(Radius.row),
                         modifier = Modifier.fillMaxWidth().toggleable(
-                            value = checked, enabled = state.canControl && (!checked || canUncheck), role = Role.Checkbox,
-                        ) { on ->
-                            val next = if (on) cycle + mode else cycle - mode
-                            c.setValue(ControlCommand.LISTENING_MODE_CONFIGS, NoiseMode.maskOf(next))
-                        },
+                            value = checked, enabled = !checked || canUncheck, role = Role.Checkbox,
+                        ) { on -> c.setCycleModes(if (on) cycle + mode else cycle - mode) },
                     ) {
                         Row(Modifier.padding(horizontal = Space.l, vertical = Space.m), verticalAlignment = Alignment.CenterVertically) {
                             Icon(painterResource(mode.icon()), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -224,8 +220,12 @@ fun DiagnosticsScreen(onBack: () -> Unit, onGuidedTest: () -> Unit) {
                 NavRow("AirPods controls", value = state.capability.name.lowercase().replace('_', ' ')) {}
                 NavRow("Link", value = state.link.name.lowercase().replace('_', ' ')) {}
                 NavRow("Model code", value = advert?.let { "%04X".format(it.modelCode) } ?: "—") {}
+                NavRow("Proximity keys", value = if (app.prefs.irk != null && app.prefs.encKey != null) "stored" else "not yet") {}
                 NavRow("Fingerprint", value = settings.fingerprint ?: "not learned", subtitle = "Tap to re-learn next time the case opens nearby") {
                     app.nearby.forgetFingerprint()
+                }
+                NavRow("Scan Nearby for 12 s", subtitle = "Logs every Apple Bluetooth advert the phone hears") {
+                    BleScanner.diagnosticScan(app)
                 }
             }
         }

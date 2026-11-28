@@ -14,6 +14,7 @@ import android.os.PowerManager
 import android.util.Log
 import app.pods.aap.APPLE_COMPANY_ID
 import app.pods.aap.ProximityAdvert
+import app.pods.aap.toHex
 import app.pods.app
 
 /**
@@ -42,7 +43,8 @@ object BleScanner {
         if (mode == currentMode) return
 
         val filter = ScanFilter.Builder()
-            .setManufacturerData(APPLE_COMPANY_ID, byteArrayOf(0x07, 0x19), byteArrayOf(0xFF.toByte(), 0xFF.toByte()))
+            // Proximity-pairing message type only; length varies (0x19 cleartext on older AirPods, 0x11 encrypted on newer).
+            .setManufacturerData(APPLE_COMPANY_ID, byteArrayOf(0x07), byteArrayOf(0xFF.toByte()))
             .build()
         val settings = ScanSettings.Builder()
             .setScanMode(mode)
@@ -55,6 +57,35 @@ object BleScanner {
             val rc = scanner.startScan(listOf(filter), settings, pendingIntent(ctx))
             if (rc == 0) currentMode = mode else Log.w(TAG, "startScan returned $rc")
         }.onFailure { Log.w(TAG, "scan failed", it) }
+    }
+
+    /**
+     * Diagnostics: a short unfiltered callback scan that logs every Apple advert seen, to tell apart
+     * "the phone hears nothing" from "our filter doesn't match".
+     */
+    @SuppressLint("MissingPermission")
+    fun diagnosticScan(ctx: Context, seconds: Long = 12) {
+        val app = ctx.applicationContext.app
+        val scanner = ctx.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner ?: return
+        val seen = HashSet<String>()
+        val cb = object : android.bluetooth.le.ScanCallback() {
+            override fun onScanResult(callbackType: Int, r: android.bluetooth.le.ScanResult) {
+                val data = r.scanRecord?.getManufacturerSpecificData(APPLE_COMPANY_ID) ?: return
+                val hex = data.toHex()
+                val type = hex.take(5)
+                if (seen.add(type + r.device.address)) app.repository.log("Scan: Apple type=${type} addr=${r.device.address} rssi=${r.rssi} len=${data.size} $hex")
+                app.nearby.onRaw(data, r.device.address, r.rssi)
+            }
+            override fun onScanFailed(errorCode: Int) { app.repository.log("Scan: failed $errorCode") }
+        }
+        app.repository.log("Scan: diagnostic start")
+        runCatching {
+            scanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb)
+        }.onFailure { app.repository.log("Scan: start error ${it.message}") }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            runCatching { scanner.stopScan(cb) }
+            app.repository.log("Scan: diagnostic end, ${seen.size} Apple adverts")
+        }, seconds * 1000)
     }
 
     private fun pendingIntent(ctx: Context): PendingIntent = PendingIntent.getBroadcast(
@@ -75,8 +106,7 @@ class BleScanReceiver : BroadcastReceiver() {
         val tracker = context.app.nearby
         for (r in results) {
             val data = r.scanRecord?.getManufacturerSpecificData(APPLE_COMPANY_ID) ?: continue
-            val advert = ProximityAdvert.parse(data) ?: continue
-            tracker.onAdvert(advert, r.rssi)
+            tracker.onRaw(data, r.device.address, r.rssi)
         }
     }
 }

@@ -43,7 +43,14 @@ class PodsRepository(private val prefs: Prefs) {
 
     fun setCapability(c: Capability) = _state.update { it.copy(capability = c) }
 
-    fun setAapReady(ready: Boolean) = _state.update { it.copy(aapReady = ready) }
+    fun setAapReady(ready: Boolean) = _state.update { s ->
+        // Cached readings may say "charging" from when the buds were last in the case; don't show that as live.
+        val b = s.battery
+        val battery = if (ready && b.source != BatterySource.EXACT) {
+            b.copy(left = b.left?.copy(charging = false), right = b.right?.copy(charging = false))
+        } else b
+        s.copy(aapReady = ready, battery = battery)
+    }
 
     fun onAap(msg: AapMessage) {
         when (msg) {
@@ -52,7 +59,8 @@ class PodsRepository(private val prefs: Prefs) {
                 val b = Battery(
                     left = lvl(Component.LEFT) ?: s.battery.left.takeIf { msg[Component.LEFT] == null },
                     right = lvl(Component.RIGHT) ?: s.battery.right.takeIf { msg[Component.RIGHT] == null },
-                    case = lvl(Component.CASE) ?: s.battery.case.takeIf { msg[Component.CASE] == null },
+                    // When both buds leave the case it reports "disconnected"; keep the last known level like iOS.
+                    case = lvl(Component.CASE) ?: s.battery.case?.copy(charging = false),
                     source = BatterySource.EXACT,
                     updatedAt = System.currentTimeMillis(),
                 )
@@ -100,6 +108,19 @@ class PodsRepository(private val prefs: Prefs) {
                 else -> s.link
             }
             s.copy(model = model, battery = battery, nearbyInEar = a.anyInEar, link = link)
+        }
+    }
+
+    /** Battery from decrypted adverts (10%-free, exact values) while the AirPods aren't connected to us. */
+    fun onNearbyBattery(a: app.pods.aap.BatteryReading?, b: app.pods.aap.BatteryReading?, case: app.pods.aap.BatteryReading?) {
+        lastAdvertAt = System.currentTimeMillis()
+        _state.update { s ->
+            if (s.aapReady) return@update s
+            fun lvl(r: app.pods.aap.BatteryReading?) = r?.let { Level(it.percent, it.charging) }
+            s.copy(
+                battery = Battery(lvl(a) ?: s.battery.left, lvl(b) ?: s.battery.right, lvl(case) ?: s.battery.case, BatterySource.NEARBY, lastAdvertAt),
+                link = if (s.link == Link.AWAY) Link.NEARBY else s.link,
+            )
         }
     }
 

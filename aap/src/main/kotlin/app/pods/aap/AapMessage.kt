@@ -65,6 +65,10 @@ sealed interface AapMessage {
         /** The user-visible name is the first string before the model number. */
         val name: String? get() = modelNumber?.let { m -> strings.getOrNull(strings.indexOf(m) - 1) }
     }
+    /** Keys by type (0x01 IRK, 0x04 ENC). */
+    class ProximityKeys(val keys: Map<Int, ByteArray>) : AapMessage {
+        override fun toString() = "ProximityKeys(${keys.keys.joinToString()})"
+    }
     data object HandshakeAck : AapMessage
     class Unknown(val raw: ByteArray) : AapMessage {
         override fun toString() = "Unknown(${raw.toHex()})"

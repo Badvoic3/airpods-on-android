@@ -2,7 +2,10 @@ package app.pods.presence
 
 import android.os.PowerManager
 import app.pods.PodsApp
+import app.pods.aap.DecryptedAdvert
 import app.pods.aap.ProximityAdvert
+import app.pods.aap.ProximityCrypto
+import app.pods.aap.toHex
 import app.pods.service.PopupReason
 import app.pods.state.BatterySource
 import app.pods.state.Link
@@ -22,6 +25,51 @@ class NearbyBatteryTracker(private val app: PodsApp) {
     private var lastRaw: ByteArray? = null
     var lastAdvert: ProximityAdvert? = null; private set
     var lastRssi: Int = 0; private set
+
+    private var lastMatchAt = 0L
+    private var lastPlain: ByteArray? = null
+    var lastDecrypted: DecryptedAdvert? = null; private set
+
+    /** Entry point for every Apple proximity advert (type 0x07). */
+    fun onRaw(data: ByteArray, address: String, rssi: Int) {
+        if (data.isEmpty() || data[0].toInt() != 0x07) return
+        val irk = app.prefs.irk
+        val enc = app.prefs.encKey
+        if (irk != null && enc != null) {
+            val plain = ProximityCrypto.decryptPayload(data, enc) ?: return
+            // Pro 3 uses a static random address the IRK can't resolve, so a clean decrypt is the real proof.
+            if (!DecryptedAdvert.looksValid(plain) && !ProximityCrypto.matchesIrk(address, irk)) return
+            onDecrypted(plain, rssi)
+            return
+        }
+        // Older AirPods: cleartext layout.
+        ProximityAdvert.parse(data)?.let { onAdvert(it, rssi) }
+    }
+
+    private fun onDecrypted(plain: ByteArray, rssi: Int) {
+        val now = System.currentTimeMillis()
+        val gap = now - lastMatchAt
+        lastMatchAt = now
+        lastRssi = rssi
+        val d = DecryptedAdvert.parse(plain) ?: return
+        lastDecrypted = d
+        if (lastPlain?.contentEquals(plain) != true) {
+            lastPlain = plain
+            app.repository.log("Nearby decrypted: ${plain.toHex()} rssi=$rssi")
+            app.repository.onNearbyBattery(d.budA, d.budB, d.case)
+        }
+        // AirPods start broadcasting when the lid opens; a fresh appearance after a quiet spell ≈ lid opened.
+        if (gap > 20_000) maybePopupOnAppear()
+    }
+
+    private fun maybePopupOnAppear() {
+        if (app.repository.state.value.link == Link.CONNECTED) return
+        if (!app.getSystemService(PowerManager::class.java).isInteractive) return
+        val now = System.currentTimeMillis()
+        if (now - lastPopupAt < 15_000) return
+        lastPopupAt = now
+        app.popup.show(PopupReason.LID_OPENED)
+    }
 
     fun onAdvert(a: ProximityAdvert, rssi: Int) {
         val prefs = app.prefs

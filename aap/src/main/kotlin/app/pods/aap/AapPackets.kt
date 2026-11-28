@@ -45,6 +45,12 @@ object AapPackets {
         return HEADER + bytes(Opcode.RENAME, 0x00, 0x01, utf8.size, 0x00) + utf8
     }
 
+    /** `04 00 04 00 30 00 [type] 00` — type 0x01 = IRK, 0x04 = ENC key. Answered with opcode 0x31. */
+    fun requestProximityKey(type: Int): ByteArray = HEADER + bytes(Opcode.PROXIMITY_KEYS_REQUEST, 0x00, type, 0x00)
+
+    const val KEY_IRK = 0x01
+    const val KEY_ENC = 0x04
+
     internal fun bytes(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }
 }
 
@@ -57,4 +63,6 @@ object Opcode {
     const val METADATA = 0x1D
     const val CONVERSATION = 0x4B
     const val FEATURE_FLAGS = 0x4D
+    const val PROXIMITY_KEYS_REQUEST = 0x30
+    const val PROXIMITY_KEYS = 0x31
 }

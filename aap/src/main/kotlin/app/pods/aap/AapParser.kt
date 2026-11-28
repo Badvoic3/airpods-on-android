@@ -16,6 +16,7 @@ object AapParser {
                 Opcode.CONTROL -> control(p)
                 Opcode.CONVERSATION -> conversation(p)
                 Opcode.METADATA -> metadata(p)
+                Opcode.PROXIMITY_KEYS -> proximityKeys(p)
                 else -> null
             }
         }.getOrNull() ?: AapMessage.Unknown(packet)
@@ -66,6 +67,22 @@ object AapParser {
             }
         }
         return AapMessage.Metadata(out)
+    }
+
+    /** `04 00 04 00 31 00 [count] ([type] ?? [len] ?? [key…]) × count` */
+    private fun proximityKeys(p: IntArray): AapMessage.ProximityKeys? {
+        val count = p.getOrNull(6) ?: return null
+        val keys = mutableMapOf<Int, ByteArray>()
+        var o = 7
+        repeat(count) {
+            if (o + 3 >= p.size) return@repeat
+            val type = p[o]
+            val len = p[o + 2]
+            if (o + 4 + len > p.size) return@repeat
+            keys[type] = ByteArray(len) { p[o + 4 + it].toByte() }
+            o += 4 + len
+        }
+        return if (keys.isEmpty()) null else AapMessage.ProximityKeys(keys)
     }
 
     private fun ByteArray.toUnsigned() = IntArray(size) { this[it].toInt() and 0xFF }

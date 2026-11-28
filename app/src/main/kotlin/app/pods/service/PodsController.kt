@@ -29,16 +29,19 @@ class PodsController(private val appRef: PodsApp) {
         return send(AapPackets.setNoiseMode(mode))
     }
 
-    /** Cycles through the modes press-and-hold uses, falling back to ANC ↔ Transparency ↔ Adaptive. */
+    /** Cycles through the modes the user picked (same set the stem press-and-hold uses). */
     fun cycleNoiseMode() {
         val s = repo.state.value
-        val mask = s.control(ControlCommand.LISTENING_MODE_CONFIGS.id)
-        val order = listOf(NoiseMode.NOISE_CANCELLATION, NoiseMode.ADAPTIVE, NoiseMode.TRANSPARENCY, NoiseMode.OFF)
-        val allowed = mask?.let { NoiseMode.cycleFromMask(it) }?.takeIf { it.size >= 2 }
-            ?: setOf(NoiseMode.NOISE_CANCELLATION, NoiseMode.ADAPTIVE, NoiseMode.TRANSPARENCY)
-        val cycle = order.filter { it in allowed }
+        val cycle = cycleOrder(appRef.prefs.current.cycleModes)
         val next = cycle[(cycle.indexOf(s.noiseMode) + 1).mod(cycle.size)]
         setNoiseMode(next)
+    }
+
+    /** Saves the modes to switch between and applies them to the AirPods' press-and-hold too. */
+    fun setCycleModes(modes: Set<NoiseMode>) {
+        if (modes.size < 2) return
+        appRef.prefs.update { it.copy(cycleModes = modes) }
+        setValue(ControlCommand.LISTENING_MODE_CONFIGS, NoiseMode.maskOf(modes))
     }
 
     fun setBool(command: ControlCommand, on: Boolean): Boolean {
@@ -61,6 +64,10 @@ class PodsController(private val appRef: PodsApp) {
 
     private fun send(packet: ByteArray): Boolean = service?.send(packet) == true
 }
+
+/** Display order used everywhere modes are listed or cycled. */
+fun cycleOrder(modes: Set<NoiseMode>): List<NoiseMode> =
+    listOf(NoiseMode.OFF, NoiseMode.TRANSPARENCY, NoiseMode.ADAPTIVE, NoiseMode.NOISE_CANCELLATION).filter { it in modes }
 
 /** Notification / popup actions. */
 class ActionReceiver : BroadcastReceiver() {

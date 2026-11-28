@@ -77,6 +77,48 @@ class AapTest {
         assertEquals(PodsModel.AIRPODS_PRO_3, PodsModel.ofModelNumber(m.modelNumber))
     }
 
+    @Test fun proximityKeyRequestAndResponse() {
+        assertArrayEquals(hex("04 00 04 00 30 00 01 00"), AapPackets.requestProximityKey(AapPackets.KEY_IRK))
+        val key = (1..16).joinToString(" ") { "%02X".format(it) }
+        val msg = AapParser.parse(hex("04 00 04 00 31 00 01 04 00 10 00 $key")) as AapMessage.ProximityKeys
+        assertEquals(16, msg.keys[AapPackets.KEY_ENC]!!.size)
+        assertEquals(16, msg.keys[AapPackets.KEY_ENC]!![15].toInt())
+    }
+
+    @Test fun ahMatchesBluetoothSpecVector() {
+        // Bluetooth Core spec, sample data for ah: IRK ec0234a357c8ad05341010a60a397d9b, prand 708194 → 0dfbaa
+        val irk = hex("EC 02 34 A3 57 C8 AD 05 34 10 10 A6 0A 39 7D 9B")
+        assertArrayEquals(hex("0D FB AA"), ProximityCrypto.ah(irk, hex("70 81 94")))
+        assertTrue(ProximityCrypto.matchesIrk("70:81:94:0D:FB:AA", irk))
+        assertTrue(ProximityCrypto.matchesIrk("70:81:94:0D:FB:AA", irk.reversedArray()))
+        assertFalse(ProximityCrypto.matchesIrk("70:81:94:0D:FB:AB", irk))
+    }
+
+    @Test fun decryptsAndParsesBattery() {
+        val key = ByteArray(16) { it.toByte() }
+        // Shape captured from AirPods Pro 3; buds at [4], [5]: A 64%, B 61% charging, case 100%.
+        val plain = hex("29 20 09 64 40 BD 5B 02 00 00 00 00 98 3C 00 00")
+        val c = javax.crypto.Cipher.getInstance("AES/ECB/NoPadding").apply { init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES")) }
+        val advert = hex("07 11 06") + c.doFinal(plain)
+        val d = DecryptedAdvert.parse(ProximityCrypto.decryptPayload(advert, key)!!)!!
+        assertEquals(BatteryReading(64, false), d.budA)
+        assertEquals(BatteryReading(61, true), d.budB)
+        assertEquals(BatteryReading(100, false), d.case)
+        assertTrue(DecryptedAdvert.looksValid(d.plain))
+    }
+
+    @Test fun budsInEarsAreUnreported() {
+        val key = ByteArray(16) { (0xA0 + it).toByte() }
+        // In ears, the buds report 0xFF; the case keeps its level.
+        val plain = hex("29 20 0B 64 FF FF 5B 02 00 00 00 00 98 3C 00 00")
+        val c = javax.crypto.Cipher.getInstance("AES/ECB/NoPadding").apply { init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES")) }
+        val advert = hex("07 11 06") + c.doFinal(plain)
+        val d = DecryptedAdvert.parse(ProximityCrypto.decryptPayload(advert, key)!!)!!
+        assertTrue(DecryptedAdvert.looksValid(d.plain))
+        assertEquals(100, d.case!!.percent)
+        assertNull(d.budA)
+    }
+
     @Test fun listeningModeMask() {
         val modes = setOf(NoiseMode.NOISE_CANCELLATION, NoiseMode.TRANSPARENCY, NoiseMode.ADAPTIVE)
         assertEquals(0x0E, NoiseMode.maskOf(modes))

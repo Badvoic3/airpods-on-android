@@ -43,7 +43,8 @@ import app.pods.aap.NoiseMode
 import app.pods.app
 import app.pods.data.ConflictingApps
 import app.pods.data.PopupStyle
-import app.pods.data.SwitchingMode
+import app.pods.service.cycleOrder
+import app.pods.ui.components.shortLabel
 import app.pods.state.BatterySource
 import app.pods.state.Capability
 import app.pods.state.Link
@@ -73,7 +74,6 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
     val canControl = state.canControl
     var renaming by remember { mutableStateOf(false) }
     var choosingMic by remember { mutableStateOf(false) }
-    var choosingRelease by remember { mutableStateOf(false) }
     val conflicts = remember { ConflictingApps.installed(app) }
 
     fun bool(cmd: ControlCommand) = state.control(cmd.id)?.let { it == ControlCommand.ON }
@@ -112,6 +112,14 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
                     add(NoiseMode.NOISE_CANCELLATION)
                 }
                 NoiseModeSelector(state.noiseMode, modes, canControl, onSelect = { c.setNoiseMode(it) })
+            }
+        }
+        if (state.model.hasAnc) item {
+            SettingsGroup {
+                NavRow(
+                    "Switch Between",
+                    subtitle = cycleOrder(settings.cycleModes).joinToString(" · ") { it.shortLabel },
+                ) { onNavigate(Screen.PRESS_HOLD) }
                 if (!canControl) {
                     Text(
                         if (state.capability == Capability.BLE_ONLY) "This phone doesn't allow AirPods controls yet. Battery and ear detection still work."
@@ -152,7 +160,7 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
 
         item {
             SettingsGroup("Controls") {
-                NavRow("Press and Hold", subtitle = "Modes, press speed and duration", enabled = canControl) { onNavigate(Screen.PRESS_HOLD) }
+                NavRow("Press and Hold", subtitle = "Modes, press speed and hold duration", enabled = canControl) { onNavigate(Screen.PRESS_HOLD) }
                 SwitchRow(
                     "Volume Swipe", bool(ControlCommand.VOLUME_SWIPE) ?: true,
                     { c.setBool(ControlCommand.VOLUME_SWIPE, it) },
@@ -186,24 +194,9 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
         item {
             SettingsGroup(
                 "Switching",
-                footer = "Apple devices only switch automatically between each other. Once this phone lets go, pick your AirPods in Control Center on your iPhone or Mac.",
+                footer = "Your AirPods remember this phone. Tap Connect here, in the popup, widget or tile to move them over; pick them in Control Center to move them back to your iPhone or Mac.",
             ) {
-                ChoiceRow(
-                    "Automatic", SwitchingMode.AUTO, settings.switching == SwitchingMode.AUTO,
-                    subtitle = "Switch here when you play something on this phone",
-                ) { m -> app.prefs.update { it.copy(switching = m) } }
-                ChoiceRow(
-                    "Only When I Tap Connect", SwitchingMode.MANUAL, settings.switching == SwitchingMode.MANUAL,
-                ) { m -> app.prefs.update { it.copy(switching = m) } }
-                NavRow(
-                    "Let Go When Paused",
-                    value = if (settings.autoReleaseMinutes == 0) "Never" else "After ${settings.autoReleaseMinutes} min",
-                    subtitle = "Frees your AirPods for your other devices",
-                ) { choosingRelease = true }
-                SwitchRow(
-                    "Let Go When Put in Case", settings.releaseInCase,
-                    { v -> app.prefs.update { it.copy(releaseInCase = v) } },
-                )
+                NavRow("Connect to This Phone", enabled = state.link != Link.CONNECTED) { c.connect() }
             }
         }
 
@@ -246,9 +239,6 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
     }
 
     if (renaming) RenameDialog(state.name, onDismiss = { renaming = false }) { c.rename(it); renaming = false }
-    if (choosingRelease) ReleaseDialog(settings.autoReleaseMinutes, onDismiss = { choosingRelease = false }) { m ->
-        app.prefs.update { it.copy(autoReleaseMinutes = m) }; choosingRelease = false
-    }
     if (choosingMic) MicDialog(MicMode.of(state.control(ControlCommand.MIC_MODE.id) ?: 0), onDismiss = { choosingMic = false }) {
         c.setValue(ControlCommand.MIC_MODE, it.code); choosingMic = false
     }
@@ -345,22 +335,6 @@ private fun RenameDialog(current: String, onDismiss: () -> Unit, onSave: (String
         },
         confirmButton = { TextButton(onClick = { onSave(text) }, enabled = valid) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun ReleaseDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Let Go When Paused") },
-        text = {
-            Column {
-                listOf(5, 10, 30, 0).forEach { m ->
-                    ChoiceRow(if (m == 0) "Never" else "After $m minutes", m, m == current) { onPick(it) }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
     )
 }
 

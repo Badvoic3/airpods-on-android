@@ -57,12 +57,12 @@ val GUIDED_STEPS = listOf(
     ),
     TestStep(
         "ear_one_out", "Take one AirPod out",
-        "Take ONE AirPod out of your ear and hold it.",
+        "Keep music playing and take ONE AirPod out of your ear. The music should pause by itself within a second.",
         detect = { p -> p.logs.firstWith("Ear: paused")?.let { "Paused automatically" } },
     ),
     TestStep(
         "ear_one_in", "Put it back",
-        "Put that AirPod back in your ear.",
+        "Put that AirPod back in your ear. The music should start again by itself.",
         detect = { p -> p.logs.firstWith("Ear: resumed")?.let { "Resumed automatically" } },
     ),
     TestStep(
@@ -138,24 +138,11 @@ val GUIDED_STEPS = listOf(
         },
     ),
     TestStep(
-        "takeover_auto", "Switch by pressing play",
-        "With the AirPods in your ears and connected to the iPhone, start music on THIS phone.",
-        detect = { p -> if (p.logs.any("Auto takeover") && p.logs.any("Link: CONNECTED")) "Took over from the iPhone" else null },
-    ),
-    TestStep(
         "takeover_button", "Switch with Connect",
-        "Move the AirPods back to the iPhone in Control Center. Then tap the button.",
+        "Connect the AirPods to your iPhone in Control Center. Then tap the button here.",
         actionLabel = "Connect",
         action = { it.controller.connect() },
         detect = { p -> if (p.logs.any("Link: CONNECTED")) "Connected to this phone" else null },
-    ),
-    TestStep(
-        "release", "Hand back to iPhone",
-        "Pause the music and put both AirPods in the case with the lid open. Wait 10 seconds, then pick the AirPods on the iPhone in Control Center.",
-        detect = { p ->
-            p.logs.firstWith("Release: audio link still up")?.let { "Couldn't disconnect (this phone blocks it)" }
-                ?: if (p.logs.any("Releasing AirPods") && p.state.link != Link.CONNECTED) "Released" else null
-        },
     ),
 )
 

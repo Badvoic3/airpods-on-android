@@ -2,12 +2,12 @@ package app.pods.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.pods.aap.NoiseMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class PopupStyle { IPHONE, FAST_PAIR }
-enum class SwitchingMode { AUTO, MANUAL }
 
 data class AppSettings(
     val deviceAddress: String? = null,
@@ -15,15 +15,13 @@ data class AppSettings(
     val onboarded: Boolean = false,
     val popupEnabled: Boolean = true,
     val popupStyle: PopupStyle = PopupStyle.IPHONE,
-    val switching: SwitchingMode = SwitchingMode.AUTO,
     val earDetection: Boolean = true,
     val resumeOnInsert: Boolean = true,
     val conversationDucking: Boolean = true,
     val liveUpdate: Boolean = false,
     val fingerprint: String? = null,
-    /** Release the AirPods after this many minutes paused; 0 = never. */
-    val autoReleaseMinutes: Int = 10,
-    val releaseInCase: Boolean = true,
+    /** Modes that press-and-hold, the tile, widget and notification switch between. */
+    val cycleModes: Set<NoiseMode> = setOf(NoiseMode.NOISE_CANCELLATION, NoiseMode.ADAPTIVE, NoiseMode.TRANSPARENCY),
 )
 
 /** Plain SharedPreferences exposed as a StateFlow: no extra dependency, synchronous reads for widgets. */
@@ -42,14 +40,12 @@ class Prefs(context: Context) {
             putBoolean(K_ONBOARDED, next.onboarded)
             putBoolean(K_POPUP, next.popupEnabled)
             putString(K_STYLE, next.popupStyle.name)
-            putString(K_SWITCH, next.switching.name)
             putBoolean(K_EAR, next.earDetection)
             putBoolean(K_RESUME, next.resumeOnInsert)
             putBoolean(K_DUCK, next.conversationDucking)
             putBoolean(K_LIVE, next.liveUpdate)
             putString(K_FP, next.fingerprint)
-            putInt(K_RELEASE_MIN, next.autoReleaseMinutes)
-            putBoolean(K_RELEASE_CASE, next.releaseInCase)
+            putInt(K_CYCLE, NoiseMode.maskOf(next.cycleModes))
         }.apply()
         _settings.value = next
     }
@@ -60,20 +56,26 @@ class Prefs(context: Context) {
         onboarded = sp.getBoolean(K_ONBOARDED, false),
         popupEnabled = sp.getBoolean(K_POPUP, true),
         popupStyle = enumOr(sp.getString(K_STYLE, null), PopupStyle.IPHONE),
-        switching = enumOr(sp.getString(K_SWITCH, null), SwitchingMode.AUTO),
         earDetection = sp.getBoolean(K_EAR, true),
         resumeOnInsert = sp.getBoolean(K_RESUME, true),
         conversationDucking = sp.getBoolean(K_DUCK, true),
         liveUpdate = sp.getBoolean(K_LIVE, false),
         fingerprint = sp.getString(K_FP, null),
-        autoReleaseMinutes = sp.getInt(K_RELEASE_MIN, 10),
-        releaseInCase = sp.getBoolean(K_RELEASE_CASE, true),
+        cycleModes = NoiseMode.cycleFromMask(sp.getInt(K_CYCLE, 0x0E)).takeIf { it.size >= 2 } ?: AppSettings().cycleModes,
     )
 
     /** Last known battery, so widgets show something sensible after the process restarts. Format: "l,r,c,flags,time". */
     var snapshot: String?
         get() = sp.getString(K_SNAPSHOT, null)
         set(v) = sp.edit().putString(K_SNAPSHOT, v).apply()
+
+    /** AirPods proximity keys (from AAP), used to recognise and decrypt their BLE adverts while disconnected. */
+    var irk: ByteArray?
+        get() = sp.getString(K_IRK, null)?.let { android.util.Base64.decode(it, android.util.Base64.NO_WRAP) }
+        set(v) = sp.edit().putString(K_IRK, v?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }).apply()
+    var encKey: ByteArray?
+        get() = sp.getString(K_ENC, null)?.let { android.util.Base64.decode(it, android.util.Base64.NO_WRAP) }
+        set(v) = sp.edit().putString(K_ENC, v?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }).apply()
 
     private inline fun <reified E : Enum<E>> enumOr(name: String?, fallback: E): E =
         runCatching { enumValueOf<E>(name!!) }.getOrDefault(fallback)
@@ -84,14 +86,14 @@ class Prefs(context: Context) {
         const val K_ONBOARDED = "onboarded"
         const val K_POPUP = "popup_enabled"
         const val K_STYLE = "popup_style"
-        const val K_SWITCH = "switching"
         const val K_EAR = "ear_detection"
         const val K_RESUME = "resume_on_insert"
         const val K_DUCK = "conversation_ducking"
         const val K_LIVE = "live_update"
         const val K_FP = "fingerprint"
         const val K_SNAPSHOT = "battery_snapshot"
-        const val K_RELEASE_MIN = "auto_release_minutes"
-        const val K_RELEASE_CASE = "release_in_case"
+        const val K_CYCLE = "cycle_modes"
+        const val K_IRK = "proximity_irk"
+        const val K_ENC = "proximity_enc"
     }
 }

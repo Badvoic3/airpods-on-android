@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import app.pods.bt.AudioLink
-import app.pods.connection.TakeoverManager
 import app.pods.data.Prefs
 import app.pods.notify.Notifications
 import app.pods.presence.BleScanner
@@ -28,7 +27,6 @@ class PodsApp : Application() {
     lateinit var controller: PodsController private set
     lateinit var nearby: NearbyBatteryTracker private set
     lateinit var popup: PopupController private set
-    lateinit var takeover: TakeoverManager private set
     val audioLink: AudioLink by lazy { AudioLink(this) }
 
     override fun onCreate() {
@@ -39,10 +37,8 @@ class PodsApp : Application() {
         controller = PodsController(this)
         popup = PopupController(this)
         nearby = NearbyBatteryTracker(this)
-        takeover = TakeoverManager(this)
         Notifications.createChannels(this)
         WidgetUpdater.start(this)
-        takeover.start()
 
         // Switch BLE scan intensity with the screen: balanced while the user can see a popup, opportunistic otherwise.
         registerReceiver(object : BroadcastReceiver() {

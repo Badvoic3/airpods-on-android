@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothSocket
 import app.pods.aap.AapMessage
 import app.pods.aap.AapPackets
 import app.pods.aap.AapParser
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
 /**
@@ -30,6 +32,7 @@ class AapConnection(
 ) {
     @Volatile private var socket: BluetoothSocket? = null
     private var reader: Job? = null
+    private val handshake = CompletableDeferred<Unit>()
     val isOpen get() = socket?.isConnected == true
 
     /** Connects and performs the handshake. Throws on failure. */
@@ -42,13 +45,19 @@ class AapConnection(
             throw e
         }
         socket = s
-        write(AapPackets.HANDSHAKE)
-        delay(80)
-        write(AapPackets.SET_FEATURE_FLAGS)
-        delay(80)
-        write(AapPackets.REQUEST_NOTIFICATIONS)
         reader = scope.launch(Dispatchers.IO) { readLoop(s) }
+        // AirPods ignore anything sent before they acknowledge the handshake, including the
+        // notification request — without that, battery and ear-detection events never arrive.
+        write(AapPackets.HANDSHAKE)
+        val acked = withTimeoutOrNull(3_000) { handshake.await() } != null
+        if (!acked) write(AapPackets.HANDSHAKE)
+        write(AapPackets.SET_FEATURE_FLAGS)
+        delay(50)
+        write(AapPackets.REQUEST_NOTIFICATIONS)
     }
+
+    /** Re-subscribe, e.g. after claiming ownership from another device. */
+    fun requestNotifications() = write(AapPackets.REQUEST_NOTIFICATIONS)
 
     private fun readLoop(s: BluetoothSocket) {
         val buf = ByteArray(1024)
@@ -61,7 +70,9 @@ class AapConnection(
                 if (n == 0) continue
                 val packet = buf.copyOf(n)
                 onPacket(true, packet)
-                onMessage(AapParser.parse(packet))
+                val msg = AapParser.parse(packet)
+                if (msg is AapMessage.HandshakeAck) handshake.complete(Unit)
+                onMessage(msg)
             }
         } catch (e: IOException) {
             error = e

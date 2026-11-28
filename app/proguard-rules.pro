@@ -5,3 +5,7 @@
 # WorkManager (used by Glance) creates its Room database by reflection; keep the generated impl's constructor.
 -keep class * extends androidx.room.RoomDatabase { <init>(...); }
 -keep class androidx.work.impl.WorkDatabase_Impl { *; }
+
+# R8 full mode: library rules like "-keep class * extends InputMerger" keep the class but not its constructor.
+-keep class * extends androidx.work.InputMerger { <init>(); }
+-keep class * extends androidx.work.ListenableWorker { <init>(android.content.Context, androidx.work.WorkerParameters); }

@@ -6,15 +6,13 @@ import android.bluetooth.BluetoothDevice
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioManager
-import android.media.AudioPlaybackConfiguration
-import android.os.Handler
 import android.os.IBinder
 import android.util.Log
 import app.pods.aap.AapMessage
 import app.pods.aap.AapPackets
 import app.pods.aap.ControlCommand
 import app.pods.aap.EarState
+import app.pods.aap.NoiseMode
 import app.pods.aap.ProximityAdvert
 import app.pods.app
 import app.pods.bt.AapConnection
@@ -55,12 +53,6 @@ class PodsService : Service() {
     private var connection: AapConnection? = null
     private var connectJob: Job? = null
     private var shownPopupThisSession = false
-    private var releaseJob: Job? = null
-    private var caseJob: Job? = null
-
-    private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
-        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = scheduleIdleRelease()
-    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -77,7 +69,6 @@ class PodsService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
         )
         graph.controller.attach(this)
-        media.audio.registerAudioPlaybackCallback(playbackCallback, Handler(mainLooper))
         observeForNotification()
     }
 
@@ -105,7 +96,6 @@ class PodsService : Service() {
         val d = device ?: return shutdown()
         if (link.isAudioConnected(d)) repo.setLink(Link.CONNECTED) else repo.setLink(Link.CONNECTING)
         ensureAap()
-        scheduleIdleRelease()
         BleScanner.refresh(this)
         // What Android itself (and Samsung's Batteries widget) sees, reported by the AirPods over HFP.
         scope.launch {
@@ -144,6 +134,7 @@ class PodsService : Service() {
                     repo.setCapability(Capability.FULL)
                     repo.setAapReady(true)
                     repo.log("AAP connected")
+                    afterAapOpen(d)
                     onReady?.invoke()
                     return@launch
                 } catch (t: Throwable) {
@@ -155,6 +146,23 @@ class PodsService : Service() {
             repo.setCapability(Capability.BLE_ONLY)
             onReady?.invoke()
         }
+    }
+
+    /**
+     * The AirPods only stream battery and ear-detection events to the device that owns the connection.
+     * When an Apple device was used last, it still owns it until we claim it.
+     */
+    private fun afterAapOpen(d: android.bluetooth.BluetoothDevice) {
+        if (link.isAudioConnected(d)) {
+            connection?.write(AapPackets.control(ControlCommand.OWNS_CONNECTION, 0x01))
+            connection?.requestNotifications()
+        }
+        if (graph.prefs.irk == null || graph.prefs.encKey == null) {
+            connection?.write(AapPackets.requestProximityKey(AapPackets.KEY_IRK))
+            connection?.write(AapPackets.requestProximityKey(AapPackets.KEY_ENC))
+        }
+        val mask = NoiseMode.maskOf(graph.prefs.current.cycleModes)
+        connection?.write(AapPackets.control(ControlCommand.LISTENING_MODE_CONFIGS, mask))
     }
 
     private fun onAapClosed(err: Throwable?) {
@@ -174,9 +182,13 @@ class PodsService : Service() {
         when (msg) {
             is AapMessage.EarDetection -> {
                 ear.onEarState(msg.primary, msg.secondary)
-                onCaseState(msg.primary == EarState.IN_CASE && msg.secondary == EarState.IN_CASE)
             }
             is AapMessage.Conversation -> ducker.onSpeech(msg.level)
+            is AapMessage.ProximityKeys -> {
+                msg.keys[AapPackets.KEY_IRK]?.let { graph.prefs.irk = it }
+                msg.keys[AapPackets.KEY_ENC]?.let { graph.prefs.encKey = it }
+                repo.log("Proximity keys stored: ${msg.keys.keys.joinToString { "%02X".format(it) }}")
+            }
             is AapMessage.Battery -> if (!shownPopupThisSession && repo.state.value.link == Link.CONNECTED) {
                 shownPopupThisSession = true
                 graph.popup.show(PopupReason.CONNECTED)
@@ -204,13 +216,17 @@ class PodsService : Service() {
         ensureAap {
             connection?.write(AapPackets.control(ControlCommand.OWNS_CONNECTION, 0x01))
             scope.launch {
-                repeat(20) {
+                repeat(30) {
                     if (link.isAudioConnected(d)) {
                         repo.setLink(Link.CONNECTED)
-                        scheduleIdleRelease()
+                        repo.log("Connect: audio up after ${it * 500} ms")
                         return@launch
                     }
-                    if (it == 4) link.tryConnectAudio(d)
+                    // Nudge again if the AirPods haven't moved audio over yet.
+                    if (it == 6 || it == 12) {
+                        connection?.write(AapPackets.control(ControlCommand.OWNS_CONNECTION, 0x01))
+                        link.tryConnectAudio(d)
+                    }
                     delay(500)
                 }
                 repo.log("Takeover: audio did not come up")
@@ -221,48 +237,6 @@ class PodsService : Service() {
     }
 
     fun send(packet: ByteArray): Boolean = connection?.write(packet) == true
-
-    /**
-     * Apple devices won't take AirPods back from a non-iCloud device by themselves, so we let go:
-     * after [AppSettings.autoReleaseMinutes] without playback, or when both AirPods are back in the case.
-     */
-    private fun scheduleIdleRelease() {
-        val minutes = graph.prefs.current.autoReleaseMinutes
-        if (media.isPlaying || minutes <= 0 || repo.state.value.link != Link.CONNECTED) {
-            releaseJob?.cancel()
-            releaseJob = null
-            return
-        }
-        if (releaseJob?.isActive == true) return
-        releaseJob = scope.launch {
-            delay(minutes * 60_000L)
-            release("paused for $minutes min")
-        }
-    }
-
-    private fun onCaseState(bothInCase: Boolean) {
-        caseJob?.cancel()
-        if (!bothInCase || !graph.prefs.current.releaseInCase) return
-        caseJob = scope.launch {
-            delay(4_000) // ignore a quick drop-in / take-out
-            release("both AirPods in the case")
-        }
-    }
-
-    private fun release(reason: String) {
-        val d = device ?: return
-        repo.log("Releasing AirPods: $reason")
-        connection?.write(AapPackets.control(ControlCommand.OWNS_CONNECTION, 0x00))
-        link.tryDisconnectAudio(d)
-        scope.launch {
-            delay(3_000)
-            if (link.isAudioConnected(d)) {
-                repo.log("Release: audio link still up (disconnect is privileged on this phone)")
-            } else {
-                shutdown()
-            }
-        }
-    }
 
     private fun shutdown() {
         connection?.close()
@@ -276,7 +250,6 @@ class PodsService : Service() {
 
     override fun onDestroy() {
         graph.controller.detach(this)
-        media.audio.unregisterAudioPlaybackCallback(playbackCallback)
         connection?.close()
         scope.cancel()
         BleScanner.refresh(this)

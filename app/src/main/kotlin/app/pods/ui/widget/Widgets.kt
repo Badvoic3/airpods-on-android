@@ -275,7 +275,7 @@ class ControlWidget : GlanceAppWidget() {
             }
             Spacer(GlanceModifier.height(10.dp))
             Row(GlanceModifier.fillMaxWidth().defaultWeight()) {
-                val modes = listOf(NoiseMode.OFF, NoiseMode.TRANSPARENCY, NoiseMode.ADAPTIVE, NoiseMode.NOISE_CANCELLATION)
+                val modes = app.pods.service.cycleOrder(LocalContext.current.app.prefs.current.cycleModes)
                 modes.forEachIndexed { i, mode ->
                     ModeButton(mode, selected = s.noiseMode == mode && s.canControl, enabled = s.canControl)
                     if (i < modes.lastIndex) Spacer(GlanceModifier.width(6.dp))
