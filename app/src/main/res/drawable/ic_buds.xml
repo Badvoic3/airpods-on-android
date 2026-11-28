@@ -1,0 +1,13 @@
+<!-- Both buds; same paths as ui/components/PodsArt.kt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <group android:scaleX="0.543" android:scaleY="0.543" android:translateX="12" android:translateY="3.35">
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M-14.85 4.43C-13.88 1.62 -11.23 -0.15 -8.3 0C-4.4 0.2 -1.6 3.4 -1.7 7.4C-1.8 11 -3.4 14.6 -6.6 17L-8.39 15.42A7.8 7.8 0 0 0 -14.85 4.43ZM-5.49 3.79A1.2 1.5 20 1 0 -6.51 6.61A1.2 1.5 20 1 0 -5.49 3.79Z"/>
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M-15.5 5.6A6.6 6.6 0 1 0 -15.5 18.8A6.6 6.6 0 1 0 -15.5 5.6ZM-16.68 11.51A1.2 1.8 20 1 0 -17.92 14.89A1.2 1.8 20 1 0 -16.68 11.51Z"/>
+        <path android:fillColor="#FFFFFFFF" android:pathData="M-13.6 21.6Q-13.6 20.8 -12.8 20.6L-7.3 18.75Q-6.4 18.5 -6.4 19.4L-6.4 30Q-6.4 31.8 -8.2 31.8L-11.8 31.8Q-13.6 31.8 -13.6 30Z"/>
+    </group>
+    <group android:scaleX="-0.543" android:scaleY="0.543" android:translateX="12" android:translateY="3.35">
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M-14.85 4.43C-13.88 1.62 -11.23 -0.15 -8.3 0C-4.4 0.2 -1.6 3.4 -1.7 7.4C-1.8 11 -3.4 14.6 -6.6 17L-8.39 15.42A7.8 7.8 0 0 0 -14.85 4.43ZM-5.49 3.79A1.2 1.5 20 1 0 -6.51 6.61A1.2 1.5 20 1 0 -5.49 3.79Z"/>
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M-15.5 5.6A6.6 6.6 0 1 0 -15.5 18.8A6.6 6.6 0 1 0 -15.5 5.6ZM-16.68 11.51A1.2 1.8 20 1 0 -17.92 14.89A1.2 1.8 20 1 0 -16.68 11.51Z"/>
+        <path android:fillColor="#FFFFFFFF" android:pathData="M-13.6 21.6Q-13.6 20.8 -12.8 20.6L-7.3 18.75Q-6.4 18.5 -6.4 19.4L-6.4 30Q-6.4 31.8 -8.2 31.8L-11.8 31.8Q-13.6 31.8 -13.6 30Z"/>
+    </group>
+</vector>

@@ -16,7 +16,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import app.pods.state.Level
+import app.pods.ui.components.BudSlot
 import app.pods.ui.components.CaseArt
+import app.pods.ui.components.budGroups
 import app.pods.ui.components.describe
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -140,17 +142,13 @@ fun IosStylePopup(
     }
 }
 
-/** iOS shows one battery for both buds when they're about the same, otherwise L and R separately. */
+/** iOS shows one battery for both buds when they're in the same state, otherwise L and R separately. */
 @Composable
 private fun PodsBattery(left: Level?, right: Level?, fg: Color) {
-    val together = left != null && right != null &&
-        kotlin.math.abs(left.percent - right.percent) <= 5 && left.charging == right.charging
-    when {
-        together -> IosBattery(if (left!!.percent <= right!!.percent) left else right, fg)
-        left == null && right == null -> IosBattery(null, fg)
-        else -> Row(horizontalArrangement = Arrangement.spacedBy(Space.l)) {
-            IosBattery(left, fg, label = "L")
-            IosBattery(right, fg, label = "R")
+    val groups = budGroups(left, right)
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.l)) {
+        for ((slot, level) in groups) {
+            IosBattery(level, fg, label = if (slot == BudSlot.BOTH) null else slot.label.take(1))
         }
     }
 }
@@ -257,8 +255,7 @@ fun FastPairStylePopup(
             }
             Spacer(Modifier.height(Space.l))
             Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                BatteryBar("Left", state.battery.left)
-                BatteryBar("Right", state.battery.right)
+                for ((slot, level) in budGroups(state.battery.left, state.battery.right)) BatteryBar(slot.label, level)
                 BatteryBar("Case", state.battery.case)
             }
             Spacer(Modifier.height(Space.l))

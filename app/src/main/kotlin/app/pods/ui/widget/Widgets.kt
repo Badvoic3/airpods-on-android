@@ -50,6 +50,9 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import app.pods.PodsApp
 import app.pods.R
+import app.pods.ui.components.BudSlot
+import app.pods.ui.components.RingGeometry
+import app.pods.ui.components.budGroups
 import app.pods.aap.NoiseMode
 import app.pods.app
 import app.pods.state.BatterySource
@@ -100,21 +103,49 @@ object WidgetUpdater {
 
 // ---------- Shared pieces ----------
 
-/**
- * RemoteViews can't draw arcs, so gauges are tiny bitmaps. 270° gauge open at the bottom, matching
- * One UI's Batteries widget so the two sit naturally side by side.
- */
-private fun ring(level: Level?, color: Int, track: Int, sizePx: Int = 132): Bitmap {
+/** RemoteViews can't draw arcs, so gauges are small bitmaps drawn with the app's ring geometry (Apple Batteries style). */
+private fun ring(level: Level?, fill: Int, sizePx: Int = 144): Bitmap {
     val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
-    val stroke = sizePx * 0.085f
-    val r = RectF(stroke / 2, stroke / 2, sizePx - stroke / 2, sizePx - stroke / 2)
-    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; strokeCap = Paint.Cap.ROUND }
-    p.color = track
-    c.drawArc(r, 135f, 270f, false, p)
-    if (level != null && level.percent > 0) {
-        p.color = color
-        c.drawArc(r, 135f, 270f * level.percent / 100f, false, p)
+    val d = RingGeometry.outerDiameter(sizePx.toFloat())
+    val s = d * RingGeometry.STROKE
+    val rm = d / 2 - s / 2
+    val cx = sizePx / 2f
+    val alpha = android.graphics.Color.alpha(fill)
+    fun withAlpha(f: Float) = (fill and 0x00FFFFFF) or ((alpha * f).toInt().coerceIn(0, 255) shl 24)
+    val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = s }
+    val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    val charging = level?.charging == true
+    val bolt = android.graphics.Path().apply {
+        val pts = RingGeometry.bolt(cx, cx, rm, s)
+        moveTo(pts[0], pts[1])
+        for (i in 2 until pts.size step 2) lineTo(pts[i], pts[i + 1])
+        close()
+    }
+    val band = android.graphics.Path().apply {
+        addCircle(cx, cx, rm + s / 2, android.graphics.Path.Direction.CW)
+        addCircle(cx, cx, rm - s / 2, android.graphics.Path.Direction.CW)
+        fillType = android.graphics.Path.FillType.EVEN_ODD
+    }
+    c.save()
+    if (charging) c.clipOutPath(bolt)
+    stroke.color = withAlpha(RingGeometry.TRACK_ALPHA)
+    c.drawCircle(cx, cx, rm, stroke)
+    val a = level?.let { RingGeometry.arc(it.percent / 100f) }
+    if (a != null) {
+        val (start, sweep) = a
+        stroke.color = fill
+        stroke.strokeCap = Paint.Cap.BUTT
+        c.drawArc(RectF(cx - rm, cx - rm, cx + rm, cx + rm), start, sweep, false, stroke)
+        solid.color = fill
+        fun cap(deg: Float) = Math.toRadians(deg.toDouble()).let { cx + rm * kotlin.math.cos(it).toFloat() to cx + rm * kotlin.math.sin(it).toFloat() }
+        cap(start + sweep).let { (x, y) -> c.drawCircle(x, y, s / 2, solid) }
+        if (!charging) cap(start).let { (x, y) -> c.drawCircle(x, y, s / 2, solid) }
+    }
+    c.restore()
+    if (charging) {
+        c.save(); c.clipPath(band); solid.color = withAlpha(RingGeometry.BOLT_BODY_ALPHA); c.drawPath(bolt, solid); c.restore()
+        c.save(); c.clipOutPath(band); solid.color = withAlpha(RingGeometry.BOLT_SPIKE_ALPHA); c.drawPath(bolt, solid); c.restore()
     }
     return bmp
 }
@@ -123,25 +154,25 @@ private fun ring(level: Level?, color: Int, track: Int, sizePx: Int = 132): Bitm
 private fun RingCell(label: String, level: Level?, ringSize: androidx.compose.ui.unit.Dp, icon: Int) {
     val ctx = LocalContext.current
     val onSurface = GlanceTheme.colors.onSurface.getColor(ctx).toArgb()
-    // One UI colours: green while charging or healthy, red when low.
-    val color = when {
-        level == null -> onSurface
-        level.percent <= 15 && !level.charging -> 0xFFE5484D.toInt()
-        else -> 0xFF3DDC84.toInt()
-    }
-    val track = (onSurface and 0x00FFFFFF) or 0x26000000
+    // Apple Batteries widget: neutral grey ring and icon; the bolt shows charging; red only when low.
+    val neutral = (onSurface and 0x00FFFFFF) or (0x9E shl 24)
+    val fill = if (level != null && level.percent <= 20 && !level.charging) 0xFFFF453A.toInt() else neutral
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(GlanceModifier.size(ringSize), contentAlignment = Alignment.Center) {
-            Image(ImageProvider(ring(level, color, track)), contentDescription = "$label ${level?.percent ?: "unknown"}%", modifier = GlanceModifier.size(ringSize))
+            Image(
+                ImageProvider(ring(level, fill)),
+                contentDescription = "$label ${level?.percent ?: "unknown"}%${if (level?.charging == true) ", charging" else ""}",
+                modifier = GlanceModifier.size(ringSize),
+            )
             Image(
                 ImageProvider(icon), contentDescription = null,
-                colorFilter = androidx.glance.ColorFilter.tint(GlanceTheme.colors.onSurface),
+                colorFilter = androidx.glance.ColorFilter.tint(androidx.glance.unit.ColorProvider(androidx.compose.ui.graphics.Color(neutral))),
                 modifier = GlanceModifier.size(ringSize * 0.42f),
             )
         }
         Spacer(GlanceModifier.height(2.dp))
         Text(
-            level?.let { if (it.charging) "⚡${it.percent}" else "${it.percent}" } ?: "–",
+            level?.let { "${it.percent}%" } ?: "–",
             style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium),
         )
     }
@@ -163,10 +194,15 @@ private fun freshness(s: PodsState): String = when {
 @Composable
 private fun Rings(s: PodsState, ringSize: androidx.compose.ui.unit.Dp) {
     Row(GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
-        RingCell("Left", s.battery.left, ringSize, R.drawable.ic_bud_left)
-        Spacer(GlanceModifier.width(14.dp))
-        RingCell("Right", s.battery.right, ringSize, R.drawable.ic_bud_right)
-        Spacer(GlanceModifier.width(14.dp))
+        for ((slot, level) in budGroups(s.battery.left, s.battery.right)) {
+            val icon = when (slot) {
+                BudSlot.BOTH -> R.drawable.ic_buds
+                BudSlot.LEFT -> R.drawable.ic_bud_left
+                BudSlot.RIGHT -> R.drawable.ic_bud_right
+            }
+            RingCell(slot.label, level, ringSize, icon)
+            Spacer(GlanceModifier.width(14.dp))
+        }
         RingCell("Case", s.battery.case, ringSize, R.drawable.ic_case)
     }
 }
