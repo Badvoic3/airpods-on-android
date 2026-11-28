@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Pods</string>
+    <string name="tile_label">AirPods</string>
+    <string name="tile_tap_connect">Tap to connect</string>
+    <string name="tile_not_connected">Not connected</string>
+    <string name="widget_battery">AirPods battery</string>
+    <string name="widget_control">AirPods controls</string>
+    <string name="widget_battery_desc">Battery for your AirPods and case, even while they\'re on another device</string>
+    <string name="widget_control_desc">Battery, noise control and one-tap connect</string>
+    <string name="channel_status">Connected AirPods</string>
+    <string name="channel_status_desc">Battery and noise control while your AirPods are connected</string>
+    <string name="channel_popup">Battery popup</string>
+    <string name="channel_popup_desc">Shown when you open the case, if the overlay popup isn\'t allowed</string>
+    <string name="channel_events">Switching</string>
+    <string name="status_connecting">Connecting %1$s…</string>
+    <string name="action_switch_mode">Switch mode</string>
+    <string name="action_connect">Connect</string>
+    <string name="event_moved">%1$s moved to another device</string>
+    <string name="event_takeover_failed">Couldn\'t switch %1$s to this phone</string>
+</resources>

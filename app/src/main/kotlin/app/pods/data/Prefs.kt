@@ -1,0 +1,88 @@
+package app.pods.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class PopupStyle { IPHONE, FAST_PAIR }
+enum class SwitchingMode { AUTO, MANUAL }
+
+data class AppSettings(
+    val deviceAddress: String? = null,
+    val deviceName: String? = null,
+    val onboarded: Boolean = false,
+    val popupEnabled: Boolean = true,
+    val popupStyle: PopupStyle = PopupStyle.IPHONE,
+    val switching: SwitchingMode = SwitchingMode.AUTO,
+    val earDetection: Boolean = true,
+    val resumeOnInsert: Boolean = true,
+    val conversationDucking: Boolean = true,
+    val liveUpdate: Boolean = false,
+    val fingerprint: String? = null,
+)
+
+/** Plain SharedPreferences exposed as a StateFlow: no extra dependency, synchronous reads for widgets. */
+class Prefs(context: Context) {
+    private val sp: SharedPreferences = context.getSharedPreferences("pods", Context.MODE_PRIVATE)
+    private val _settings = MutableStateFlow(read())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+    val current: AppSettings get() = _settings.value
+
+    fun update(block: (AppSettings) -> AppSettings) {
+        val next = block(_settings.value)
+        if (next == _settings.value) return
+        sp.edit().apply {
+            putString(K_ADDR, next.deviceAddress)
+            putString(K_NAME, next.deviceName)
+            putBoolean(K_ONBOARDED, next.onboarded)
+            putBoolean(K_POPUP, next.popupEnabled)
+            putString(K_STYLE, next.popupStyle.name)
+            putString(K_SWITCH, next.switching.name)
+            putBoolean(K_EAR, next.earDetection)
+            putBoolean(K_RESUME, next.resumeOnInsert)
+            putBoolean(K_DUCK, next.conversationDucking)
+            putBoolean(K_LIVE, next.liveUpdate)
+            putString(K_FP, next.fingerprint)
+        }.apply()
+        _settings.value = next
+    }
+
+    private fun read() = AppSettings(
+        deviceAddress = sp.getString(K_ADDR, null),
+        deviceName = sp.getString(K_NAME, null),
+        onboarded = sp.getBoolean(K_ONBOARDED, false),
+        popupEnabled = sp.getBoolean(K_POPUP, true),
+        popupStyle = enumOr(sp.getString(K_STYLE, null), PopupStyle.IPHONE),
+        switching = enumOr(sp.getString(K_SWITCH, null), SwitchingMode.AUTO),
+        earDetection = sp.getBoolean(K_EAR, true),
+        resumeOnInsert = sp.getBoolean(K_RESUME, true),
+        conversationDucking = sp.getBoolean(K_DUCK, true),
+        liveUpdate = sp.getBoolean(K_LIVE, false),
+        fingerprint = sp.getString(K_FP, null),
+    )
+
+    /** Last known battery, so widgets show something sensible after the process restarts. Format: "l,r,c,flags,time". */
+    var snapshot: String?
+        get() = sp.getString(K_SNAPSHOT, null)
+        set(v) = sp.edit().putString(K_SNAPSHOT, v).apply()
+
+    private inline fun <reified E : Enum<E>> enumOr(name: String?, fallback: E): E =
+        runCatching { enumValueOf<E>(name!!) }.getOrDefault(fallback)
+
+    private companion object {
+        const val K_ADDR = "device_address"
+        const val K_NAME = "device_name"
+        const val K_ONBOARDED = "onboarded"
+        const val K_POPUP = "popup_enabled"
+        const val K_STYLE = "popup_style"
+        const val K_SWITCH = "switching"
+        const val K_EAR = "ear_detection"
+        const val K_RESUME = "resume_on_insert"
+        const val K_DUCK = "conversation_ducking"
+        const val K_LIVE = "live_update"
+        const val K_FP = "fingerprint"
+        const val K_SNAPSHOT = "battery_snapshot"
+    }
+}

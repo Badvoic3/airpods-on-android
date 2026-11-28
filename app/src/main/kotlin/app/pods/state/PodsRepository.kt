@@ -1,0 +1,128 @@
+package app.pods.state
+
+import app.pods.aap.AapMessage
+import app.pods.aap.Component
+import app.pods.aap.ControlCommand
+import app.pods.aap.NoiseMode
+import app.pods.aap.PodsModel
+import app.pods.aap.ProximityAdvert
+import app.pods.aap.toHex
+import app.pods.data.Prefs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/** Single source of truth. Everything (app, popup, widgets, tile, notification) renders [state]. */
+class PodsRepository(private val prefs: Prefs) {
+
+    private val _state = MutableStateFlow(initial())
+    val state: StateFlow<PodsState> = _state.asStateFlow()
+
+    /** Small ring buffer for the debug screen. */
+    private val _log = MutableStateFlow<List<String>>(emptyList())
+    val log: StateFlow<List<String>> = _log.asStateFlow()
+
+    private var lastAdvertAt = 0L
+
+    private fun initial(): PodsState {
+        val s = prefs.current
+        return PodsState(
+            link = if (s.deviceAddress == null) Link.NOT_SET_UP else Link.AWAY,
+            name = s.deviceName ?: "AirPods",
+            battery = decodeSnapshot(prefs.snapshot),
+        )
+    }
+
+    fun onDeviceChosen(name: String) = _state.update { it.copy(name = name, link = Link.AWAY) }
+
+    fun setLink(link: Link) = _state.update {
+        if (link != Link.CONNECTED) it.copy(link = link, aapReady = false) else it.copy(link = link)
+    }
+
+    fun setCapability(c: Capability) = _state.update { it.copy(capability = c) }
+
+    fun setAapReady(ready: Boolean) = _state.update { it.copy(aapReady = ready) }
+
+    fun onAap(msg: AapMessage) {
+        when (msg) {
+            is AapMessage.Battery -> _state.update { s ->
+                fun lvl(c: Component) = msg[c]?.takeIf { it.available }?.let { Level(it.percent, it.charging) }
+                val b = Battery(
+                    left = lvl(Component.LEFT) ?: s.battery.left.takeIf { msg[Component.LEFT] == null },
+                    right = lvl(Component.RIGHT) ?: s.battery.right.takeIf { msg[Component.RIGHT] == null },
+                    case = lvl(Component.CASE) ?: s.battery.case.takeIf { msg[Component.CASE] == null },
+                    source = BatterySource.EXACT,
+                    updatedAt = System.currentTimeMillis(),
+                )
+                s.copy(battery = b)
+            }
+            is AapMessage.EarDetection -> _state.update { it.copy(primaryEar = msg.primary, secondaryEar = msg.secondary) }
+            is AapMessage.Control -> _state.update { s ->
+                val mode = if (msg.command == ControlCommand.LISTENING_MODE) NoiseMode.of(msg.value) else s.noiseMode
+                s.copy(controls = s.controls + (msg.id to msg.value), noiseMode = mode ?: s.noiseMode)
+            }
+            is AapMessage.Metadata -> _state.update { s ->
+                s.copy(firmware = msg.strings.firstOrNull { it.matches(Regex("""\d+[A-Z]\d+[a-z]?""")) } ?: s.firmware)
+            }
+            else -> Unit
+        }
+    }
+
+    /** Optimistic update so taps feel instant; the AirPods' echo confirms or corrects it. */
+    fun optimisticControl(command: ControlCommand, value: Int) = onAap(AapMessage.Control(command.id, intArrayOf(value)))
+
+    fun onAdvert(a: ProximityAdvert) {
+        val now = System.currentTimeMillis()
+        lastAdvertAt = now
+        _state.update { s ->
+            val model = if (a.model != PodsModel.UNKNOWN) a.model else s.model
+            // Exact numbers from a live AAP link always win over 10% steps from adverts.
+            val battery = if (s.aapReady) s.battery else Battery(
+                left = a.left?.let { Level(it, a.leftCharging) },
+                right = a.right?.let { Level(it, a.rightCharging) },
+                case = a.case?.let { Level(it, a.caseCharging) } ?: s.battery.case,
+                source = BatterySource.NEARBY,
+                updatedAt = now,
+            )
+            val link = when (s.link) {
+                Link.AWAY -> Link.NEARBY
+                else -> s.link
+            }
+            s.copy(model = model, battery = battery, nearbyInEar = a.anyInEar, link = link)
+        }
+    }
+
+    /** Called periodically by consumers; flips NEARBY back to AWAY when adverts stop. */
+    fun expireNearby(maxAgeMs: Long = 5 * 60_000L) {
+        if (System.currentTimeMillis() - lastAdvertAt > maxAgeMs) {
+            _state.update { if (it.link == Link.NEARBY) it.copy(link = Link.AWAY, nearbyInEar = false) else it }
+        }
+    }
+
+    fun lastAdvertAgeMs(): Long = if (lastAdvertAt == 0L) Long.MAX_VALUE else System.currentTimeMillis() - lastAdvertAt
+
+    fun log(direction: String, bytes: ByteArray) = log("$direction ${bytes.toHex()}")
+
+    fun log(line: String) = _log.update { (it + "${time()}  $line").takeLast(200) }
+
+    fun persistSnapshot() {
+        val b = _state.value.battery
+        if (b.isEmpty) return
+        fun enc(l: Level?) = l?.let { "${it.percent}${if (it.charging) "c" else ""}" } ?: "-"
+        prefs.snapshot = listOf(enc(b.left), enc(b.right), enc(b.case), b.updatedAt.toString()).joinToString(",")
+    }
+
+    private fun decodeSnapshot(s: String?): Battery {
+        val p = s?.split(",") ?: return Battery()
+        if (p.size != 4) return Battery()
+        fun dec(v: String): Level? {
+            if (v == "-") return null
+            val pct = v.trimEnd('c').toIntOrNull() ?: return null
+            return Level(pct, v.endsWith("c"))
+        }
+        return Battery(dec(p[0]), dec(p[1]), dec(p[2]), BatterySource.CACHED, p[3].toLongOrNull() ?: 0L)
+    }
+
+    private fun time() = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date())
+}
