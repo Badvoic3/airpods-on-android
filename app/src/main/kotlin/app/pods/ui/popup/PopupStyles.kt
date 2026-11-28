@@ -106,7 +106,7 @@ fun IosStylePopup(
                         PodsArt(Modifier.fillMaxWidth(if (withCase) 0.9f else 0.5f), showCase = false)
                     }
                     if (withCase) Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        CaseArt(Modifier.fillMaxWidth(0.9f), lightOn = b.case?.charging == true)
+                        CaseArt(Modifier.fillMaxWidth(0.69f), lightOn = b.case?.charging == true)
                     }
                 }
                 Spacer(Modifier.height(28.dp))
