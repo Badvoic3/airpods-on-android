@@ -184,6 +184,7 @@ class PodsService : Service() {
                 ear.onEarState(msg.primary, msg.secondary)
             }
             is AapMessage.Conversation -> ducker.onSpeech(msg.level)
+            is AapMessage.Control -> if (msg.command == ControlCommand.LISTENING_MODE) ducker.onModeChange(msg.value)
             is AapMessage.ProximityKeys -> {
                 msg.keys[AapPackets.KEY_IRK]?.let { graph.prefs.irk = it }
                 msg.keys[AapPackets.KEY_ENC]?.let { graph.prefs.encKey = it }

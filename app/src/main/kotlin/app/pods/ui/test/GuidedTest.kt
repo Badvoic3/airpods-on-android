@@ -85,9 +85,12 @@ val GUIDED_STEPS = listOf(
     ),
     TestStep(
         "conversation", "Conversation Awareness",
-        "Tap the button to turn Conversation Awareness on, keep music playing, then talk out loud for about 5 seconds.",
+        "Tap the button (it turns Conversation Awareness on and switches to Noise Cancellation), keep music playing, then talk out loud for about 5 seconds.",
         actionLabel = "Turn it on",
-        action = { it.controller.setBool(ControlCommand.CONVERSATION_DETECT, true) },
+        action = {
+            it.controller.setBool(ControlCommand.CONVERSATION_DETECT, true)
+            it.controller.setNoiseMode(app.pods.aap.NoiseMode.NOISE_CANCELLATION)
+        },
         detect = { p -> p.logs.firstWith("Conversation: ducked")?.let { "Media was lowered while you spoke" } },
     ),
     TestStep(

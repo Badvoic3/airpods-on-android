@@ -5,16 +5,15 @@ A lightweight companion app that makes AirPods (built for AirPods Pro 3, works w
 | Feature | How |
 |---|---|
 | Battery popup when you open the case or connect | Overlay card, **iPhone style** or **Fast Pair style** (Settings → Popup Style), notification fallback |
-| Battery without connecting (while AirPods are on your iPhone/Mac) | Reads AirPods' BLE proximity adverts (10% steps, shown as "Nearby · x min ago") |
+| Battery without connecting (while AirPods are on your iPhone/Mac) | Decrypts the AirPods' BLE proximity adverts with the key they hand over on first connect (shown as "Nearby · x min ago") |
 | Exact battery, noise control, settings | AAP protocol over Bluetooth L2CAP (PSM 0x1001) |
 | Ear detection: pause on removal, resume on re-insert | AAP ear events (BLE fallback) + media keys |
-| Conversation Awareness ducking | AirPods speech events → lowers media like an iPhone |
-| Switch from iPhone/iPad/Mac without re-pairing | Auto-takeover when you press play on Android with the AirPods in your ears, or tap **Connect** |
-| Hand them back | Auto-release after N minutes paused or when both AirPods go in the case; "Moved to another device" notice with **Move back** |
+| Conversation Awareness ducking | AirPods speech events (or their switch to Transparency while you talk) → lowers media like an iPhone |
+| Switch from iPhone/iPad/Mac without re-pairing | Tap **Connect** (app, popup, widget or notification); it retries until audio moves over |
 | Widgets | Battery (2×1/2×2) and Controls (4×1/4×2: battery, noise modes, Connect) |
 | Quick Settings tile, Live Update (Android 16+) | Cycle noise mode, battery in the status chip |
 
-Settings on Android: noise control (Off/Transparency/Adaptive/Noise Cancellation), Adaptive Audio strength, Conversation Awareness, noise control with one AirPod, press-and-hold modes, press speed, hold duration, volume swipe and its speed, microphone side, rename.
+Settings on Android: noise control (Off/Transparency/Adaptive/Noise Cancellation), Adaptive Audio strength, Conversation Awareness, noise control with one AirPod, which modes press-and-hold switches between (also used by the tile, widget and notification), press speed, hold duration, volume swipe and its speed, microphone side, rename.
 
 ## Unfinished
 
@@ -28,10 +27,11 @@ Settings on Android: noise control (Off/Transparency/Adaptive/Noise Cancellation
 
 ## What it can't do
 
-- Join your Apple ID/iCloud. Apple devices won't push the AirPods to Android on their own; Android takes them when *you play something here* (or tap Connect). Apple devices do **not** take them back on their own (Apple auto-switching only works between devices on the same Apple ID). Pods frees them for you: it releases the AirPods after they've been paused for a while (default 10 min) or put back in the case. Then pick them on the iPhone/Mac in Control Center.
+- Join your Apple ID/iCloud. Apple devices won't push the AirPods to Android on their own: tap Connect here to take them, and pick them in Control Center on the iPhone/Mac to take them back.
 - The "Moved to Android" banner on iPhone (needs Android to pose as an Apple device — root only).
 - Google's own Fast Pair sheet (Play Services only shows it for registered Fast Pair devices) — the Fast Pair-style popup recreates its look.
 - Firmware updates, Siri, Find My, heart rate, Live Translation.
+- Show AirPods in Samsung's Batteries widget: AirPods don't report battery to non-Apple phones, and only a system app can write it in (possible later via Shizuku, unproven).
 
 ## Build & install
 
@@ -61,7 +61,6 @@ The release build is signed with the debug key so it installs directly; use your
 - `app/…/presence` — BLE scanning, nearby battery tracker, CDM/ACL wake-ups.
 - `app/…/service` — foreground service and `PodsController` (single entry point for UI/tile/widgets).
 - `app/…/media` — ear detection, conversation ducking.
-- `app/…/connection` — automatic takeover.
 - `app/…/ui` — Compose app, popups, Glance widgets, QS tile.
 
 ## On-device checklist
@@ -70,10 +69,10 @@ The release build is signed with the debug key so it installs directly; use your
 2. Battery matches the iPhone's numbers when connected (exact) and is within 10% when "Nearby".
 3. Taking a bud out pauses Spotify / YouTube Music; putting it back resumes.
 4. Noise mode changes from the app, tile and widget, and the AirPods' echo keeps the UI in sync.
-5. Play on Android takes the AirPods from the iPhone. After pausing for the release time (or casing them), the iPhone can pick them in Control Center.
+5. **Connect** takes the AirPods from the iPhone within a few seconds.
 6. Idle battery: `adb shell dumpsys batterystats app.pods` shows no wakelocks while disconnected.
 
-Diagnostics (About → Diagnostics) shows the raw advert bytes, model code, learned fingerprint and an AAP packet log. Use it to verify the AirPods Pro 3 model code (`2720` expected) and lid flag on your firmware.
+Diagnostics (About → Diagnostics) shows whether proximity keys are stored, a 12 s nearby scan, and the AAP packet log. **Run Guided Test** walks through every feature, detects most results automatically and writes a report to `Android/data/app.pods/files/pods-test-report.txt` (also logcat tag `PodsTest`).
 
 ## Credits
 
