@@ -2,6 +2,7 @@ package app.pods.service
 
 import android.annotation.SuppressLint
 import android.app.Service
+import android.bluetooth.BluetoothDevice
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -66,8 +67,10 @@ class PodsService : Service() {
     override fun onCreate() {
         super.onCreate()
         media = MediaControl(this)
-        ear = EarDetectionController(media, { graph.prefs.current.earDetection }, { graph.prefs.current.resumeOnInsert })
-        ducker = ConversationDucker(media) { graph.prefs.current.conversationDucking }
+        ear = EarDetectionController(
+            media, { graph.prefs.current.earDetection }, { graph.prefs.current.resumeOnInsert }, log = repo::log,
+        )
+        ducker = ConversationDucker(media, { graph.prefs.current.conversationDucking }, log = repo::log)
         startForeground(
             Notifications.STATUS_ID,
             Notifications.status(this, repo.state.value, graph.prefs.current.liveUpdate),
@@ -104,6 +107,12 @@ class PodsService : Service() {
         ensureAap()
         scheduleIdleRelease()
         BleScanner.refresh(this)
+        // What Android itself (and Samsung's Batteries widget) sees, reported by the AirPods over HFP.
+        scope.launch {
+            delay(5_000)
+            val sys = runCatching { BluetoothDevice::class.java.getMethod("getBatteryLevel").invoke(d) as Int }.getOrNull()
+            repo.log("System battery level: ${sys ?: "unavailable"}")
+        }
     }
 
     private fun onLinkDown() {
@@ -280,6 +289,15 @@ class PodsService : Service() {
         const val ACTION_LINK_DOWN = "app.pods.LINK_DOWN"
         const val ACTION_TAKEOVER = "app.pods.TAKEOVER"
         const val ACTION_STOP = "app.pods.STOP"
+
+        /** After an update, force-stop or reboot the AirPods may already be connected with no service running. */
+        @SuppressLint("MissingPermission")
+        fun ensureRunningIfConnected(context: Context) {
+            val app = context.app
+            if (app.controller.serviceRunning) return
+            val d = app.audioLink.device(app.prefs.current.deviceAddress) ?: return
+            if (runCatching { app.audioLink.isAudioConnected(d) }.getOrDefault(false)) start(context, ACTION_LINK_UP)
+        }
 
         fun start(context: Context, action: String) {
             // Nothing to tear down if we aren't running; avoid spinning up a service just to stop it.

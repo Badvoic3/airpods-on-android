@@ -69,6 +69,14 @@ class AapTest {
         assertTrue(AapParser.parse(ByteArray(0)) is AapMessage.Unknown)
     }
 
+    @Test fun parsesMetadataFromRealPro3() {
+        // Captured from AirPods Pro 3 (A3064); "Bad’s" contains a UTF-8 apostrophe.
+        val m = AapParser.parse(hex("04 00 04 00 1D 00 02 EF 00 04 00 42 61 64 E2 80 99 73 20 41 69 72 50 6F 64 73 20 50 72 6F 00 41 33 30 36 34 00 41 70 70 6C 65 20 49 6E 63 2E 00")) as AapMessage.Metadata
+        assertEquals("A3064", m.modelNumber)
+        assertEquals("Bad\u2019s AirPods Pro", m.name)
+        assertEquals(PodsModel.AIRPODS_PRO_3, PodsModel.ofModelNumber(m.modelNumber))
+    }
+
     @Test fun listeningModeMask() {
         val modes = setOf(NoiseMode.NOISE_CANCELLATION, NoiseMode.TRANSPARENCY, NoiseMode.ADAPTIVE)
         assertEquals(0x0E, NoiseMode.maskOf(modes))

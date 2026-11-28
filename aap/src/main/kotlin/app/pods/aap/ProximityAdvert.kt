@@ -100,5 +100,13 @@ enum class PodsModel(val code: Int, val displayName: String, val hasAnc: Boolean
 
     companion object {
         fun of(code: Int) = entries.firstOrNull { it.code == code } ?: UNKNOWN
+
+        /** Apple model numbers (A####) reported over AAP metadata. */
+        fun ofModelNumber(n: String?): PodsModel = when (n) {
+            "A3063", "A3064", "A3065" -> AIRPODS_PRO_3
+            "A3047", "A3048", "A3049" -> AIRPODS_PRO_2_USBC
+            "A2698", "A2699", "A2931" -> AIRPODS_PRO_2
+            else -> UNKNOWN
+        }
     }
 }

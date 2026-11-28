@@ -51,17 +51,20 @@ object AapParser {
         return AapMessage.Conversation(SpeechLevel.of(level))
     }
 
-    /** Metadata carries NUL-separated strings (name, model number, manufacturer, serials, firmware). */
+    /** Metadata carries NUL-separated UTF-8 strings (name, model number, manufacturer, serials, versions). */
     private fun metadata(p: IntArray): AapMessage.Metadata {
-        val text = StringBuilder()
+        val bytes = ByteArray(p.size - 6) { p[it + 6].toByte() }
         val out = mutableListOf<String>()
-        for (b in p.drop(6)) {
-            if (b in 0x20..0x7E) text.append(b.toChar()) else {
-                if (text.length >= 2) out += text.toString()
-                text.clear()
+        var start = 0
+        for (i in 0..bytes.size) {
+            if (i == bytes.size || bytes[i].toInt() == 0) {
+                if (i > start) {
+                    val s = String(bytes, start, i - start, Charsets.UTF_8).trimStart { it.code < 0x20 || it == '\uFFFD' }
+                    if (s.length >= 2 && s.none { it.code < 0x20 || it == '\uFFFD' }) out += s
+                }
+                start = i + 1
             }
         }
-        if (text.length >= 2) out += text.toString()
         return AapMessage.Metadata(out)
     }
 

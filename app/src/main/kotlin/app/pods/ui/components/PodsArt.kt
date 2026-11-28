@@ -6,18 +6,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import app.pods.ui.theme.PodsTheme
 
-/**
- * Original, minimal line-and-fill illustration of in-ear buds and a charging case.
- * Drawn in code: crisp at any size, tiny, themable, and not Apple artwork.
+/*
+ * Original vector illustration of in-ear buds with silicone tips and a charging case, shaded to read as
+ * glossy white plastic on light or dark backgrounds. Drawn in code: crisp at any size, tiny, not Apple artwork.
  */
+private val White = Color(0xFFFFFFFF)
+private val Shade = Color(0xFFDCDCE0)
+private val DeepShade = Color(0xFFB9B9BF)
+private val TipLight = Color(0xFFEDEDEF)
+private val TipDark = Color(0xFFC4C4CA)
+private val Mesh = Color(0xFF1C1C1E)
+
 @Composable
 fun PodsArt(
     modifier: Modifier = Modifier,
@@ -25,52 +34,158 @@ fun PodsArt(
     leftActive: Boolean = true,
     rightActive: Boolean = true,
 ) {
-    val c = PodsTheme.colors
-    Canvas(modifier.aspectRatio(if (showCase) 1.6f else 1.1f)) {
-        val w = size.width
-        val h = size.height
-        val budsWidth = if (showCase) w * 0.55f else w
-        drawBud(Offset(budsWidth * 0.30f, h * 0.42f), h * 0.34f, mirror = false, c.art, c.artShade, alpha = if (leftActive) 1f else 0.35f)
-        drawBud(Offset(budsWidth * 0.70f, h * 0.42f), h * 0.34f, mirror = true, c.art, c.artShade, alpha = if (rightActive) 1f else 0.35f)
-        if (showCase) drawCase(Offset(w * 0.60f, h * 0.22f), Size(w * 0.36f, h * 0.58f), c.art, c.artShade)
+    Canvas(modifier.aspectRatio(if (showCase) 1.75f else 1.35f)) {
+        val budsW = if (showCase) size.width * 0.52f else size.width
+        // One bud spans ~2.9u wide and ~3.7u tall.
+        val u = minOf(size.height / 4.0f, budsW / 6.4f)
+        val headY = size.height / 2 - 0.8f * u
+        drawBud(Offset(budsW / 2 - 1.6f * u, headY), u, left = true, alpha = if (leftActive) 1f else 0.35f)
+        drawBud(Offset(budsW / 2 + 1.6f * u, headY), u, left = false, alpha = if (rightActive) 1f else 0.35f)
+        if (showCase) {
+            val cw = size.width * 0.44f
+            val ch = cw / 1.3f
+            drawCase(Offset(size.width - cw - size.width * 0.01f, (size.height - ch) / 2), Size(cw, ch), lightOn = false)
+        }
     }
 }
 
-private fun DrawScope.drawBud(center: Offset, scale: Float, mirror: Boolean, fill: Color, shade: Color, alpha: Float) {
-    val dir = if (mirror) -1f else 1f
-    rotate(degrees = 12f * dir, pivot = center) {
-        // Stem
-        val stemW = scale * 0.22f
-        val stemH = scale * 0.95f
-        drawRoundRect(
-            brush = Brush.horizontalGradient(listOf(fill, shade), startX = center.x - stemW / 2, endX = center.x + stemW / 2),
-            topLeft = Offset(center.x - stemW / 2, center.y),
-            size = Size(stemW, stemH),
-            cornerRadius = CornerRadius(stemW / 2),
+/** The case on its own (the iPhone-style popup puts pods and case in separate columns). */
+@Composable
+fun CaseArt(modifier: Modifier = Modifier, lightOn: Boolean = false) {
+    Canvas(modifier.aspectRatio(1.3f)) {
+        drawCase(Offset(size.width * 0.03f, size.height * 0.02f), Size(size.width * 0.94f, size.height * 0.88f), lightOn)
+    }
+}
+
+/**
+ * [head] = centre of the bud's head; [u] = head radius. Drawn in the iOS popup's pose: upright, ear tips facing
+ * each other. Shape follows the current in-ear generation: oval head, curved mesh band on top, large silicone
+ * tip with a visible opening, slim stem with a mic slot at the bottom.
+ */
+private fun DrawScope.drawBud(head: Offset, u: Float, left: Boolean, alpha: Float) {
+    val d = if (left) 1f else -1f
+    rotate(degrees = -4f * d, pivot = Offset(head.x, head.y + 1.6f * u)) {
+        // Contact shadow.
+        drawOval(
+            Brush.radialGradient(
+                listOf(Color.Black.copy(alpha = 0.22f * alpha), Color.Transparent),
+                center = Offset(head.x - 0.1f * u * d, head.y + 2.65f * u), radius = 0.6f * u,
+            ),
+            topLeft = Offset(head.x - 0.7f * u - 0.1f * u * d, head.y + 2.53f * u), size = Size(1.4f * u, 0.26f * u),
+        )
+
+        // Stem: slight taper, glossy.
+        val cx = head.x - 0.12f * u * d
+        val top = head.y + 0.2f * u
+        val bottom = head.y + 2.55f * u
+        val wTop = 0.62f * u
+        val wBot = 0.52f * u
+        val stem = Path().apply {
+            moveTo(cx - wTop / 2, top)
+            lineTo(cx + wTop / 2, top)
+            lineTo(cx + wBot / 2, bottom - wBot / 2)
+            quadraticTo(cx + wBot / 2, bottom, cx, bottom)
+            quadraticTo(cx - wBot / 2, bottom, cx - wBot / 2, bottom - wBot / 2)
+            close()
+        }
+        drawPath(
+            stem,
+            Brush.horizontalGradient(listOf(Shade, White, White, Shade, DeepShade), startX = cx - wTop / 2, endX = cx + wTop / 2),
             alpha = alpha,
         )
-        // Head
-        val r = scale * 0.36f
-        val head = Offset(center.x - dir * r * 0.25f, center.y)
-        drawCircle(brush = Brush.radialGradient(listOf(fill, shade), center = head, radius = r * 1.2f), radius = r, center = head, alpha = alpha)
-        // Ear tip
-        drawCircle(color = shade, radius = r * 0.55f, center = Offset(head.x - dir * r * 0.75f, head.y - r * 0.15f), alpha = alpha)
-        // Mesh dot
-        drawCircle(color = Color.Black.copy(alpha = 0.35f * alpha), radius = r * 0.13f, center = Offset(head.x + dir * r * 0.35f, head.y - r * 0.35f))
-        drawCircle(color = Color.Black.copy(alpha = 0.08f * alpha), radius = r, center = head, style = Stroke(width = r * 0.04f))
+        drawPath(stem, Color.Black.copy(alpha = 0.06f * alpha), style = Stroke(0.02f * u))
+        // Mic slot at the very bottom.
+        drawRoundRect(
+            Color(0xFF3A3A3C).copy(alpha = alpha),
+            Offset(cx - 0.14f * u, bottom - 0.2f * u), Size(0.28f * u, 0.09f * u), CornerRadius(0.05f * u),
+        )
+
+        // Head: tilted oval, lit from the top outer side.
+        val hc = Offset(head.x, head.y)
+        rotate(degrees = -14f * d, pivot = hc) {
+            val rect = Rect(hc.x - 1.06f * u, hc.y - 0.9f * u, hc.x + 1.06f * u, hc.y + 0.9f * u)
+            drawOval(
+                Brush.radialGradient(
+                    listOf(White, White, Shade, DeepShade),
+                    center = Offset(hc.x - 0.35f * u * d, hc.y - 0.3f * u), radius = 1.5f * u,
+                ),
+                topLeft = rect.topLeft, size = rect.size, alpha = alpha,
+            )
+            drawOval(Color.Black.copy(alpha = 0.07f * alpha), rect.topLeft, rect.size, style = Stroke(0.022f * u))
+            // Curved mesh band hugging the top edge.
+            val inset = 0.13f * u
+            val meshRect = Rect(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
+            drawArc(
+                Mesh.copy(alpha = alpha),
+                startAngle = if (left) 213f else 275f, sweepAngle = 52f, useCenter = false,
+                topLeft = meshRect.topLeft, size = meshRect.size,
+                style = Stroke(width = 0.24f * u, cap = StrokeCap.Round),
+            )
+        }
+
+        // Silicone ear tip facing inward: flange, inner cone, opening.
+        val tip = Offset(head.x + 0.8f * u * d, head.y + 0.22f * u)
+        drawOval(
+            Brush.radialGradient(
+                listOf(TipLight, TipLight, TipDark),
+                center = Offset(tip.x - 0.12f * u * d, tip.y - 0.2f * u), radius = 0.85f * u,
+            ),
+            topLeft = Offset(tip.x - 0.6f * u, tip.y - 0.68f * u), size = Size(1.2f * u, 1.36f * u), alpha = alpha,
+        )
+        drawOval(Color.Black.copy(alpha = 0.06f * alpha), Offset(tip.x - 0.6f * u, tip.y - 0.68f * u), Size(1.2f * u, 1.36f * u), style = Stroke(0.022f * u))
+        val inner = Offset(tip.x + 0.1f * u * d, tip.y + 0.02f * u)
+        drawOval(
+            Brush.radialGradient(listOf(Color(0xFFBDBDC2), Color(0xFFDCDCE0)), center = inner, radius = 0.42f * u),
+            topLeft = Offset(inner.x - 0.32f * u, inner.y - 0.4f * u), size = Size(0.64f * u, 0.8f * u), alpha = alpha,
+        )
+        val hole = Offset(inner.x + 0.05f * u * d, inner.y)
+        drawOval(
+            Brush.radialGradient(listOf(Color(0xFF55555A), Color(0xFF8E8E93)), center = hole, radius = 0.2f * u),
+            topLeft = Offset(hole.x - 0.14f * u, hole.y - 0.19f * u), size = Size(0.28f * u, 0.38f * u), alpha = alpha,
+        )
     }
 }
 
-private fun DrawScope.drawCase(topLeft: Offset, size: Size, fill: Color, shade: Color) {
-    val radius = CornerRadius(size.width * 0.30f)
-    drawRoundRect(
-        brush = Brush.verticalGradient(listOf(fill, shade), startY = topLeft.y, endY = topLeft.y + size.height),
-        topLeft = topLeft, size = size, cornerRadius = radius,
+private fun DrawScope.drawCase(topLeft: Offset, size: Size, lightOn: Boolean) {
+    val r = CornerRadius(size.height * 0.34f)
+    // Contact shadow.
+    drawOval(
+        Brush.radialGradient(
+            listOf(Color.Black.copy(alpha = 0.22f), Color.Transparent),
+            center = Offset(topLeft.x + size.width / 2, topLeft.y + size.height), radius = size.width * 0.5f,
+        ),
+        topLeft = Offset(topLeft.x + size.width * 0.05f, topLeft.y + size.height * 0.92f),
+        size = Size(size.width * 0.9f, size.height * 0.16f),
     )
-    drawRoundRect(color = Color.Black.copy(alpha = 0.08f), topLeft = topLeft, size = size, cornerRadius = radius, style = Stroke(width = size.width * 0.012f))
-    // Lid seam
-    val seamY = topLeft.y + size.height * 0.30f
-    drawLine(Color.Black.copy(alpha = 0.12f), Offset(topLeft.x + size.width * 0.02f, seamY), Offset(topLeft.x + size.width * 0.98f, seamY), strokeWidth = size.width * 0.012f)
-    // Status light
-    drawCircle(Color.Black.copy(alpha = 0.18f), radius = size.width * 0.025f, center = Offset(topLeft.x + size.width / 2, topLeft.y + size.height * 0.55f))
+    drawRoundRect(
+        Brush.verticalGradient(listOf(White, White, Shade, DeepShade), startY = topLeft.y, endY = topLeft.y + size.height),
+        topLeft = topLeft, size = size, cornerRadius = r,
+    )
+    // Side shading for a rounded, pebble-like body.
+    drawRoundRect(
+        Brush.horizontalGradient(
+            listOf(Color.Black.copy(alpha = 0.08f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.10f)),
+            startX = topLeft.x, endX = topLeft.x + size.width,
+        ),
+        topLeft = topLeft, size = size, cornerRadius = r,
+    )
+    drawRoundRect(Color.Black.copy(alpha = 0.08f), topLeft, size, r, style = Stroke(size.width * 0.008f))
+    // Lid seam with a faint highlight under it.
+    val seamY = topLeft.y + size.height * 0.27f
+    drawLine(
+        Color.Black.copy(alpha = 0.14f),
+        Offset(topLeft.x + size.width * 0.015f, seamY), Offset(topLeft.x + size.width * 0.985f, seamY),
+        strokeWidth = size.width * 0.007f,
+    )
+    drawLine(
+        White.copy(alpha = 0.8f),
+        Offset(topLeft.x + size.width * 0.02f, seamY + size.width * 0.008f), Offset(topLeft.x + size.width * 0.98f, seamY + size.width * 0.008f),
+        strokeWidth = size.width * 0.005f,
+    )
+    // Status light.
+    drawCircle(
+        if (lightOn) Color(0xFF30D158) else Color(0xFF8E8E93).copy(alpha = 0.5f),
+        radius = size.minDimension * 0.022f,
+        center = Offset(topLeft.x + size.width / 2, topLeft.y + size.height * 0.52f),
+    )
 }

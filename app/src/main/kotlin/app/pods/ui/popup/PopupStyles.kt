@@ -1,6 +1,23 @@
 package app.pods.ui.popup
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.sp
+import app.pods.state.Level
+import app.pods.ui.components.CaseArt
+import app.pods.ui.components.describe
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,7 +62,7 @@ private fun subtitle(s: PodsState) = when (s.link) {
     else -> "Not connected to this phone"
 }
 
-/** iPhone-style: floating card, big art, battery rings, one wide button. */
+/** iPhone-style: matches the iOS AirPods card — bold title, pods + case side by side, battery glyphs with %. */
 @Composable
 fun IosStylePopup(
     state: PodsState,
@@ -55,47 +72,146 @@ fun IosStylePopup(
     modifier: Modifier = Modifier,
     bottomInset: Dp = 0.dp,
 ) {
+    val dark = isSystemInDarkTheme()
+    val bg = if (dark) Color(0xFF1C1C1E) else Color.White
+    val fg = if (dark) Color.White else Color.Black
+    val closeBg = if (dark) Color(0xFF3A3A3C) else Color(0xFFE5E5EA)
+    val closeFg = if (dark) Color(0xFFAEAEB2) else Color(0xFF8E8E93)
+    val b = state.battery
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = Space.m, end = Space.m, bottom = Space.m + bottomInset),
-        shape = RoundedCornerShape(Radius.popupFloating),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 12.dp,
-        tonalElevation = 2.dp,
+            .padding(start = Space.s, end = Space.s, bottom = Space.s + bottomInset),
+        shape = RoundedCornerShape(44.dp),
+        color = bg,
+        shadowElevation = 16.dp,
     ) {
         Box {
             Column(
-                Modifier.padding(horizontal = Space.xl, vertical = Space.xl),
+                Modifier.padding(start = Space.xl, end = Space.xl, top = 36.dp, bottom = if (showConnect) Space.xl else 44.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    state.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = Space.xxl),
+                    state.name, color = fg, fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center, maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = 30.sp),
+                    modifier = Modifier.padding(horizontal = 40.dp),
                 )
-                Spacer(Modifier.height(Space.l))
-                PodsArt(Modifier.fillMaxWidth(0.78f))
-                Spacer(Modifier.height(Space.xl))
-                BatteryRings(state.battery, Modifier.fillMaxWidth(), diameter = 60.dp)
-                Spacer(Modifier.height(Space.xl))
-                Button(
-                    onClick = onAction,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    shape = RoundedCornerShape(16.dp),
-                ) { Text(if (showConnect) "Connect" else "Done", style = MaterialTheme.typography.titleMedium) }
+                Spacer(Modifier.height(40.dp))
+                // Like iOS: the case only appears when its battery is known (i.e. it's open nearby).
+                val withCase = b.case != null
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Center) {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        PodsArt(Modifier.fillMaxWidth(if (withCase) 0.9f else 0.5f), showCase = false)
+                    }
+                    if (withCase) Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        CaseArt(Modifier.fillMaxWidth(0.9f), lightOn = b.case?.charging == true)
+                    }
+                }
+                Spacer(Modifier.height(28.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) { PodsBattery(b.left, b.right, fg) }
+                    if (withCase) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) { IosBattery(b.case, fg) }
+                }
+                if (showConnect) {
+                    Spacer(Modifier.height(32.dp))
+                    Button(
+                        onClick = onAction,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = fg, contentColor = bg),
+                    ) { Text("Connect", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                }
             }
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier
+            Box(
+                Modifier
                     .align(Alignment.TopEnd)
-                    .padding(Space.m)
-                    .size(32.dp)
+                    .padding(top = 22.dp, end = 22.dp)
+                    .size(34.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    .background(closeBg)
+                    .clickable(onClickLabel = "Close", onClick = onDismiss),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(R.drawable.ic_close), contentDescription = "Close", modifier = Modifier.size(16.dp))
+                Icon(painterResource(R.drawable.ic_close), contentDescription = "Close", tint = closeFg, modifier = Modifier.size(18.dp))
             }
         }
+    }
+}
+
+/** iOS shows one battery for both buds when they're about the same, otherwise L and R separately. */
+@Composable
+private fun PodsBattery(left: Level?, right: Level?, fg: Color) {
+    val together = left != null && right != null &&
+        kotlin.math.abs(left.percent - right.percent) <= 5 && left.charging == right.charging
+    when {
+        together -> IosBattery(if (left!!.percent <= right!!.percent) left else right, fg)
+        left == null && right == null -> IosBattery(null, fg)
+        else -> Row(horizontalArrangement = Arrangement.spacedBy(Space.l)) {
+            IosBattery(left, fg, label = "L")
+            IosBattery(right, fg, label = "R")
+        }
+    }
+}
+
+/** Horizontal iOS battery glyph with the percentage underneath. */
+@Composable
+private fun IosBattery(level: Level?, fg: Color, label: String? = null) {
+    val green = Color(0xFF30D158)
+    val red = Color(0xFFFF453A)
+    val fill = when {
+        level == null -> Color.Transparent
+        level.charging -> green
+        level.percent <= 20 -> red
+        else -> green
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = describe(label ?: "Battery", level) },
+    ) {
+        Canvas(Modifier.size(width = 38.dp, height = 18.dp)) {
+            val stroke = 1.6.dp.toPx()
+            val tipW = 2.5.dp.toPx()
+            val bodyW = size.width - tipW - 1.dp.toPx()
+            val r = CornerRadius(5.dp.toPx())
+            drawRoundRect(fg.copy(alpha = 0.35f), Offset(stroke / 2, stroke / 2), Size(bodyW - stroke, size.height - stroke), r, style = Stroke(stroke))
+            drawRoundRect(
+                fg.copy(alpha = 0.35f), Offset(bodyW + 1.dp.toPx() - tipW / 2, size.height * 0.33f),
+                Size(tipW, size.height * 0.34f), CornerRadius(tipW),
+            )
+            if (level != null) {
+                val inset = stroke + 1.5.dp.toPx()
+                val maxW = bodyW - inset * 2
+                drawRoundRect(
+                    fill, Offset(inset, inset),
+                    Size((maxW * level.percent / 100f).coerceAtLeast(2.dp.toPx()), size.height - inset * 2), CornerRadius(3.dp.toPx()),
+                )
+                if (level.charging) {
+                    val cx = bodyW / 2
+                    val h = size.height
+                    val bolt = Path().apply {
+                        moveTo(cx + h * 0.10f, h * 0.08f)
+                        lineTo(cx - h * 0.28f, h * 0.56f)
+                        lineTo(cx - h * 0.02f, h * 0.56f)
+                        lineTo(cx - h * 0.12f, h * 0.92f)
+                        lineTo(cx + h * 0.28f, h * 0.42f)
+                        lineTo(cx + h * 0.02f, h * 0.42f)
+                        close()
+                    }
+                    drawPath(bolt, Color.White)
+                    drawPath(bolt, Color.Black.copy(alpha = 0.55f), style = Stroke(1.dp.toPx()))
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            buildString {
+                if (label != null) append("$label  ")
+                append(level?.let { "${it.percent}%" } ?: "–")
+            },
+            color = fg, fontSize = 20.sp, fontWeight = FontWeight.Normal,
+        )
     }
 }
 

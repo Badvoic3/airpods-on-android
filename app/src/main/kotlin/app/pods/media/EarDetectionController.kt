@@ -13,6 +13,7 @@ class EarDetectionController(
     private val resumeEnabled: () -> Boolean,
     private val now: () -> Long = System::currentTimeMillis,
     private val resumeWindowMs: Long = 3 * 60_000L,
+    private val log: (String) -> Unit = {},
 ) {
     private var lastCount: Int? = null
     private var pausedByUs = false
@@ -28,13 +29,17 @@ class EarDetectionController(
         if (count < prev) {
             if (media.isPlaying) {
                 media.pause()
+                log("Ear: paused ($count in ear)")
                 pausedByUs = true
                 pausedAt = now()
                 countWhenPaused = prev
             }
         } else if (pausedByUs && count >= countWhenPaused) {
             pausedByUs = false
-            if (resumeEnabled() && now() - pausedAt <= resumeWindowMs && !media.isPlaying) media.play()
+            if (resumeEnabled() && now() - pausedAt <= resumeWindowMs && !media.isPlaying) {
+                media.play()
+                log("Ear: resumed ($count in ear)")
+            }
         }
     }
 

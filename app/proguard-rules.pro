@@ -2,3 +2,6 @@
 -dontwarn org.lsposed.hiddenapibypass.**
 # Glance instantiates widget action callbacks by class name.
 -keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }
+# WorkManager (used by Glance) creates its Room database by reflection; keep the generated impl's constructor.
+-keep class * extends androidx.room.RoomDatabase { <init>(...); }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }

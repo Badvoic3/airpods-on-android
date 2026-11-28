@@ -36,8 +36,9 @@ class PodsRepository(private val prefs: Prefs) {
 
     fun onDeviceChosen(name: String) = _state.update { it.copy(name = name, link = Link.AWAY) }
 
-    fun setLink(link: Link) = _state.update {
-        if (link != Link.CONNECTED) it.copy(link = link, aapReady = false) else it.copy(link = link)
+    fun setLink(link: Link) {
+        if (_state.value.link != link) log("Link: $link")
+        _state.update { if (link != Link.CONNECTED) it.copy(link = link, aapReady = false) else it.copy(link = link) }
     }
 
     fun setCapability(c: Capability) = _state.update { it.copy(capability = c) }
@@ -57,13 +58,21 @@ class PodsRepository(private val prefs: Prefs) {
                 )
                 s.copy(battery = b)
             }
-            is AapMessage.EarDetection -> _state.update { it.copy(primaryEar = msg.primary, secondaryEar = msg.secondary) }
+            is AapMessage.EarDetection -> {
+                log("Ear state: ${msg.primary} / ${msg.secondary}")
+                _state.update { it.copy(primaryEar = msg.primary, secondaryEar = msg.secondary) }
+            }
             is AapMessage.Control -> _state.update { s ->
                 val mode = if (msg.command == ControlCommand.LISTENING_MODE) NoiseMode.of(msg.value) else s.noiseMode
                 s.copy(controls = s.controls + (msg.id to msg.value), noiseMode = mode ?: s.noiseMode)
             }
             is AapMessage.Metadata -> _state.update { s ->
-                s.copy(firmware = msg.strings.firstOrNull { it.matches(Regex("""\d+[A-Z]\d+[a-z]?""")) } ?: s.firmware)
+                val model = PodsModel.ofModelNumber(msg.modelNumber).takeIf { it != PodsModel.UNKNOWN } ?: s.model
+                s.copy(
+                    name = msg.name ?: s.name,
+                    model = model,
+                    firmware = msg.strings.firstOrNull { it.matches(Regex("""\d+[A-Z]\d+[a-z]?""")) } ?: s.firmware,
+                )
             }
             else -> Unit
         }
@@ -74,6 +83,7 @@ class PodsRepository(private val prefs: Prefs) {
 
     fun onAdvert(a: ProximityAdvert) {
         val now = System.currentTimeMillis()
+        log("Advert: model=%04X L=${a.left} R=${a.right} case=${a.case} lid=${if (a.lidOpen) "open" else "closed"}#${a.lidCounter} inEar=${a.leftInEar}/${a.rightInEar}".format(a.modelCode))
         lastAdvertAt = now
         _state.update { s ->
             val model = if (a.model != PodsModel.UNKNOWN) a.model else s.model
@@ -104,7 +114,22 @@ class PodsRepository(private val prefs: Prefs) {
 
     fun log(direction: String, bytes: ByteArray) = log("$direction ${bytes.toHex()}")
 
-    fun log(line: String) = _log.update { (it + "${time()}  $line").takeLast(200) }
+    /** Monotonic count of log lines ever written (the buffer itself only keeps the last 200). */
+    @Volatile var logTotal = 0L; private set
+
+    /** Lines logged after [sinceTotal] (as far back as the buffer still holds). */
+    fun logsSince(sinceTotal: Long): List<String> {
+        val buf = _log.value
+        val n = (logTotal - sinceTotal).coerceIn(0, buf.size.toLong()).toInt()
+        return buf.takeLast(n)
+    }
+
+    @Synchronized
+    fun log(line: String) {
+        android.util.Log.i("Pods", line)
+        logTotal++
+        _log.update { (it + "${time()}  $line").takeLast(200) }
+    }
 
     fun persistSnapshot() {
         val b = _state.value.battery

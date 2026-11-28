@@ -58,6 +58,10 @@ import app.pods.ui.components.SettingsGroup
 import app.pods.ui.components.SwitchRow
 import app.pods.ui.theme.Radius
 import app.pods.ui.theme.Space
+import app.pods.ui.test.pinWidget
+import app.pods.ui.test.requestTile
+import app.pods.ui.widget.BatteryWidgetReceiver
+import app.pods.ui.widget.ControlWidgetReceiver
 import kotlinx.coroutines.delay
 
 @Composable
@@ -212,6 +216,9 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
                     value = if (settings.popupStyle == PopupStyle.IPHONE) "iPhone" else "Fast Pair",
                     enabled = settings.popupEnabled,
                 ) { onNavigate(Screen.POPUP_STYLE) }
+                NavRow("Add Battery Widget") { pinWidget(app, BatteryWidgetReceiver::class.java) }
+                NavRow("Add Controls Widget") { pinWidget(app, ControlWidgetReceiver::class.java) }
+                NavRow("Add Quick Settings Tile") { requestTile(app) }
                 if (android.os.Build.VERSION.SDK_INT >= 36) {
                     SwitchRow(
                         "Live Update", settings.liveUpdate, { v -> app.prefs.update { it.copy(liveUpdate = v) } },

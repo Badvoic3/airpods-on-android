@@ -49,6 +49,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import app.pods.PodsApp
+import app.pods.R
 import app.pods.aap.NoiseMode
 import app.pods.app
 import app.pods.state.BatterySource
@@ -99,43 +100,50 @@ object WidgetUpdater {
 
 // ---------- Shared pieces ----------
 
-/** RemoteViews can't draw arcs, so rings are tiny bitmaps. */
-private fun ring(level: Level?, color: Int, track: Int, sizePx: Int = 120): Bitmap {
+/**
+ * RemoteViews can't draw arcs, so gauges are tiny bitmaps. 270° gauge open at the bottom, matching
+ * One UI's Batteries widget so the two sit naturally side by side.
+ */
+private fun ring(level: Level?, color: Int, track: Int, sizePx: Int = 132): Bitmap {
     val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
-    val stroke = sizePx * 0.1f
+    val stroke = sizePx * 0.085f
     val r = RectF(stroke / 2, stroke / 2, sizePx - stroke / 2, sizePx - stroke / 2)
     val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; strokeCap = Paint.Cap.ROUND }
     p.color = track
-    c.drawArc(r, 0f, 360f, false, p)
-    if (level != null) {
+    c.drawArc(r, 135f, 270f, false, p)
+    if (level != null && level.percent > 0) {
         p.color = color
-        c.drawArc(r, -90f, 360f * level.percent / 100f, false, p)
+        c.drawArc(r, 135f, 270f * level.percent / 100f, false, p)
     }
     return bmp
 }
 
 @Composable
-private fun RingCell(label: String, level: Level?, ringSize: androidx.compose.ui.unit.Dp) {
+private fun RingCell(label: String, level: Level?, ringSize: androidx.compose.ui.unit.Dp, icon: Int) {
     val ctx = LocalContext.current
     val onSurface = GlanceTheme.colors.onSurface.getColor(ctx).toArgb()
+    // One UI colours: green while charging or healthy, red when low.
     val color = when {
         level == null -> onSurface
-        level.charging -> 0xFF30B050.toInt()
-        level.percent <= 20 -> 0xFFE5484D.toInt()
-        else -> GlanceTheme.colors.primary.getColor(ctx).toArgb()
+        level.percent <= 15 && !level.charging -> 0xFFE5484D.toInt()
+        else -> 0xFF3DDC84.toInt()
     }
     val track = (onSurface and 0x00FFFFFF) or 0x26000000
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(GlanceModifier.size(ringSize), contentAlignment = Alignment.Center) {
-            Image(ImageProvider(ring(level, color, track)), contentDescription = null, modifier = GlanceModifier.size(ringSize))
-            Text(
-                level?.let { if (it.charging) "⚡${it.percent}" else "${it.percent}" } ?: "–",
-                style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+            Image(ImageProvider(ring(level, color, track)), contentDescription = "$label ${level?.percent ?: "unknown"}%", modifier = GlanceModifier.size(ringSize))
+            Image(
+                ImageProvider(icon), contentDescription = null,
+                colorFilter = androidx.glance.ColorFilter.tint(GlanceTheme.colors.onSurface),
+                modifier = GlanceModifier.size(ringSize * 0.42f),
             )
         }
-        Spacer(GlanceModifier.height(4.dp))
-        Text(label, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp))
+        Spacer(GlanceModifier.height(2.dp))
+        Text(
+            level?.let { if (it.charging) "⚡${it.percent}" else "${it.percent}" } ?: "–",
+            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+        )
     }
 }
 
@@ -155,11 +163,11 @@ private fun freshness(s: PodsState): String = when {
 @Composable
 private fun Rings(s: PodsState, ringSize: androidx.compose.ui.unit.Dp) {
     Row(GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
-        RingCell("Left", s.battery.left, ringSize)
-        Spacer(GlanceModifier.width(12.dp))
-        RingCell("Right", s.battery.right, ringSize)
-        Spacer(GlanceModifier.width(12.dp))
-        RingCell("Case", s.battery.case, ringSize)
+        RingCell("Left", s.battery.left, ringSize, R.drawable.ic_bud_left)
+        Spacer(GlanceModifier.width(14.dp))
+        RingCell("Right", s.battery.right, ringSize, R.drawable.ic_bud_right)
+        Spacer(GlanceModifier.width(14.dp))
+        RingCell("Case", s.battery.case, ringSize, R.drawable.ic_case)
     }
 }
 

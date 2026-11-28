@@ -60,7 +60,11 @@ sealed interface AapMessage {
         override fun hashCode() = 31 * id + data.contentHashCode()
     }
     data class Conversation(val level: SpeechLevel) : AapMessage
-    data class Metadata(val strings: List<String>) : AapMessage
+    data class Metadata(val strings: List<String>) : AapMessage {
+        val modelNumber: String? get() = strings.firstOrNull { it.matches(Regex("A\\d{4}")) }
+        /** The user-visible name is the first string before the model number. */
+        val name: String? get() = modelNumber?.let { m -> strings.getOrNull(strings.indexOf(m) - 1) }
+    }
     data object HandshakeAck : AapMessage
     class Unknown(val raw: ByteArray) : AapMessage {
         override fun toString() = "Unknown(${raw.toHex()})"

@@ -53,7 +53,7 @@ class PopupController(private val app: PodsApp) {
     private var view: ComposeView? = null
     private var owner: OverlayOwner? = null
 
-    fun show(reason: PopupReason, force: Boolean = false) {
+    fun show(reason: PopupReason, force: Boolean = false, style: PopupStyle? = null) {
         val settings = app.prefs.current
         if (!force && !settings.popupEnabled) return
         val showConnect = app.repository.state.value.link != Link.CONNECTED
@@ -61,7 +61,7 @@ class PopupController(private val app: PodsApp) {
             Notifications.popupFallback(app, app.repository.state.value, showConnect)
             return
         }
-        app.repository.log("Popup: $reason")
+        app.repository.log("Popup: $reason (${(style ?: settings.popupStyle)})")
         if (view != null) return // already visible; it updates live
 
         val navInset = wm.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.navigationBars()).bottom
@@ -73,7 +73,7 @@ class PopupController(private val app: PodsApp) {
             setContent {
                 PodsTheme {
                     PopupHost(
-                        style = settings.popupStyle,
+                        style = style ?: settings.popupStyle,
                         showConnect = showConnect,
                         navInsetPx = navInset,
                         onConnect = { app.controller.connect() },

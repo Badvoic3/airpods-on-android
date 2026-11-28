@@ -206,7 +206,7 @@ private fun StyleOption(title: String, subtitle: String, selected: Boolean, onSe
 }
 
 @Composable
-fun DiagnosticsScreen(onBack: () -> Unit) {
+fun DiagnosticsScreen(onBack: () -> Unit, onGuidedTest: () -> Unit) {
     val app = LocalContext.current.app
     val state by app.repository.state.collectAsStateWithLifecycle()
     val settings by app.prefs.settings.collectAsStateWithLifecycle()
@@ -214,6 +214,11 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     val advert = app.nearby.lastAdvert
 
     SubScreen("Diagnostics", onBack) {
+        item {
+            SettingsGroup(footer = "Walks you through the checks that need your hands, and saves the results for Claude to read.") {
+                NavRow("Run Guided Test", subtitle = "About 10 minutes · AirPods, case and iPhone needed", onClick = onGuidedTest)
+            }
+        }
         item {
             SettingsGroup("Status") {
                 NavRow("AirPods controls", value = state.capability.name.lowercase().replace('_', ' ')) {}

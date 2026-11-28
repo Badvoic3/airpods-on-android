@@ -25,6 +25,7 @@ class BluetoothEventReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 BleScanner.refresh(context)
                 CompanionPresence.observe(context)
+                PodsService.ensureRunningIfConnected(context)
                 return
             }
         }
