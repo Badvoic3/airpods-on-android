@@ -95,3 +95,7 @@ Diagnostics (About → Diagnostics) shows whether proximity keys are stored, a 1
 ## Credits
 
 Protocol knowledge comes from community reverse engineering: [LibrePods](https://github.com/librepods-org/librepods) (AAP), [OpenPods](https://github.com/adolfintel/OpenPods) and [airpods-notify](https://github.com/fischejo/airpods-notify) (proximity adverts), and [CAPod](https://github.com/d4rken-org/capod)'s compatibility tracker. This is an independent implementation; no code was copied. AirPods is a trademark of Apple Inc.; this project isn't affiliated with Apple or Google.
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE). Libraries used keep their own licenses (AndroidX and HiddenApiBypass: Apache-2.0).
