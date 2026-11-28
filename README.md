@@ -14,7 +14,11 @@ A lightweight companion app that makes AirPods (built for AirPods Pro 3, works w
 | Widgets | Battery (2×1/2×2) and Controls (4×1/4×2: battery, noise modes, Connect) |
 | Quick Settings tile, Live Update (Android 16+) | Cycle noise mode, battery in the status chip |
 
-Settings on Android: noise control (Off/Transparency/Adaptive/Noise Cancellation), Adaptive Audio strength, Conversation Awareness, Personalized Volume, noise control with one AirPod, press-and-hold modes, press speed, hold duration, volume swipe and its speed, microphone side, rename.
+Settings on Android: noise control (Off/Transparency/Adaptive/Noise Cancellation), Adaptive Audio strength, Conversation Awareness, noise control with one AirPod, press-and-hold modes, press speed, hold duration, volume swipe and its speed, microphone side, rename.
+
+## Unfinished
+
+- **Personalized Volume.** The AirPods accept the setting, but on iPhone it's iOS that adjusts the volume, using data the AirPods don't send to Android. The switch is shown disabled for now. Possible approaches: sample ambient noise with the phone's microphone, or find an AirPods noise-level message.
 
 ## Requirements
 

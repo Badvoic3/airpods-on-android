@@ -137,11 +137,11 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
                     subtitle = "Lowers media and lets in voices when you start talking",
                     enabled = canControl,
                 )
+                // Unfinished: on iPhone the host adjusts volume from data the AirPods don't send to Android.
                 SwitchRow(
-                    "Personalized Volume", bool(ControlCommand.ADAPTIVE_VOLUME) ?: false,
-                    { c.setBool(ControlCommand.ADAPTIVE_VOLUME, it) },
-                    subtitle = "Adjusts media volume to your environment",
-                    enabled = canControl,
+                    "Personalized Volume", false, {},
+                    subtitle = "Not available on Android yet",
+                    enabled = false,
                 )
                 SwitchRow(
                     "Noise Control with One AirPod", bool(ControlCommand.ONE_BUD_ANC) ?: false,
