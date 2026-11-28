@@ -21,6 +21,9 @@ data class AppSettings(
     val conversationDucking: Boolean = true,
     val liveUpdate: Boolean = false,
     val fingerprint: String? = null,
+    /** Release the AirPods after this many minutes paused; 0 = never. */
+    val autoReleaseMinutes: Int = 10,
+    val releaseInCase: Boolean = true,
 )
 
 /** Plain SharedPreferences exposed as a StateFlow: no extra dependency, synchronous reads for widgets. */
@@ -45,6 +48,8 @@ class Prefs(context: Context) {
             putBoolean(K_DUCK, next.conversationDucking)
             putBoolean(K_LIVE, next.liveUpdate)
             putString(K_FP, next.fingerprint)
+            putInt(K_RELEASE_MIN, next.autoReleaseMinutes)
+            putBoolean(K_RELEASE_CASE, next.releaseInCase)
         }.apply()
         _settings.value = next
     }
@@ -61,6 +66,8 @@ class Prefs(context: Context) {
         conversationDucking = sp.getBoolean(K_DUCK, true),
         liveUpdate = sp.getBoolean(K_LIVE, false),
         fingerprint = sp.getString(K_FP, null),
+        autoReleaseMinutes = sp.getInt(K_RELEASE_MIN, 10),
+        releaseInCase = sp.getBoolean(K_RELEASE_CASE, true),
     )
 
     /** Last known battery, so widgets show something sensible after the process restarts. Format: "l,r,c,flags,time". */
@@ -84,5 +91,7 @@ class Prefs(context: Context) {
         const val K_LIVE = "live_update"
         const val K_FP = "fingerprint"
         const val K_SNAPSHOT = "battery_snapshot"
+        const val K_RELEASE_MIN = "auto_release_minutes"
+        const val K_RELEASE_CASE = "release_in_case"
     }
 }

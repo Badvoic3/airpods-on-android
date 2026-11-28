@@ -12,7 +12,8 @@ import app.pods.state.Link
  * Automatic switching, Apple-style: when you start playing something on this phone while your AirPods are
  * in your ears but connected to another device (iPhone/iPad/Mac), take them over.
  *
- * Moving back is automatic on the Apple side: Apple devices reclaim the AirPods when you press play there.
+ * Apple devices don't reclaim AirPods from a non-iCloud device on their own, so PodsService also auto-releases
+ * them (after a pause, or when cased) to let the user pick them again on the iPhone/Mac.
  * Uses AudioManager's playback callback — no polling, no extra permission.
  */
 class TakeoverManager(private val app: PodsApp) {

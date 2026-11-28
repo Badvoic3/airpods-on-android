@@ -5,6 +5,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
+import android.os.Handler
 import android.os.IBinder
 import android.util.Log
 import app.pods.aap.AapMessage
@@ -51,6 +54,12 @@ class PodsService : Service() {
     private var connection: AapConnection? = null
     private var connectJob: Job? = null
     private var shownPopupThisSession = false
+    private var releaseJob: Job? = null
+    private var caseJob: Job? = null
+
+    private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = scheduleIdleRelease()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -65,6 +74,7 @@ class PodsService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
         )
         graph.controller.attach(this)
+        media.audio.registerAudioPlaybackCallback(playbackCallback, Handler(mainLooper))
         observeForNotification()
     }
 
@@ -92,6 +102,7 @@ class PodsService : Service() {
         val d = device ?: return shutdown()
         if (link.isAudioConnected(d)) repo.setLink(Link.CONNECTED) else repo.setLink(Link.CONNECTING)
         ensureAap()
+        scheduleIdleRelease()
         BleScanner.refresh(this)
     }
 
@@ -152,7 +163,10 @@ class PodsService : Service() {
     private fun handle(msg: AapMessage) {
         repo.onAap(msg)
         when (msg) {
-            is AapMessage.EarDetection -> ear.onEarState(msg.primary, msg.secondary)
+            is AapMessage.EarDetection -> {
+                ear.onEarState(msg.primary, msg.secondary)
+                onCaseState(msg.primary == EarState.IN_CASE && msg.secondary == EarState.IN_CASE)
+            }
             is AapMessage.Conversation -> ducker.onSpeech(msg.level)
             is AapMessage.Battery -> if (!shownPopupThisSession && repo.state.value.link == Link.CONNECTED) {
                 shownPopupThisSession = true
@@ -184,6 +198,7 @@ class PodsService : Service() {
                 repeat(20) {
                     if (link.isAudioConnected(d)) {
                         repo.setLink(Link.CONNECTED)
+                        scheduleIdleRelease()
                         return@launch
                     }
                     if (it == 4) link.tryConnectAudio(d)
@@ -198,6 +213,48 @@ class PodsService : Service() {
 
     fun send(packet: ByteArray): Boolean = connection?.write(packet) == true
 
+    /**
+     * Apple devices won't take AirPods back from a non-iCloud device by themselves, so we let go:
+     * after [AppSettings.autoReleaseMinutes] without playback, or when both AirPods are back in the case.
+     */
+    private fun scheduleIdleRelease() {
+        val minutes = graph.prefs.current.autoReleaseMinutes
+        if (media.isPlaying || minutes <= 0 || repo.state.value.link != Link.CONNECTED) {
+            releaseJob?.cancel()
+            releaseJob = null
+            return
+        }
+        if (releaseJob?.isActive == true) return
+        releaseJob = scope.launch {
+            delay(minutes * 60_000L)
+            release("paused for $minutes min")
+        }
+    }
+
+    private fun onCaseState(bothInCase: Boolean) {
+        caseJob?.cancel()
+        if (!bothInCase || !graph.prefs.current.releaseInCase) return
+        caseJob = scope.launch {
+            delay(4_000) // ignore a quick drop-in / take-out
+            release("both AirPods in the case")
+        }
+    }
+
+    private fun release(reason: String) {
+        val d = device ?: return
+        repo.log("Releasing AirPods: $reason")
+        connection?.write(AapPackets.control(ControlCommand.OWNS_CONNECTION, 0x00))
+        link.tryDisconnectAudio(d)
+        scope.launch {
+            delay(3_000)
+            if (link.isAudioConnected(d)) {
+                repo.log("Release: audio link still up (disconnect is privileged on this phone)")
+            } else {
+                shutdown()
+            }
+        }
+    }
+
     private fun shutdown() {
         connection?.close()
         connection = null
@@ -210,6 +267,7 @@ class PodsService : Service() {
 
     override fun onDestroy() {
         graph.controller.detach(this)
+        media.audio.unregisterAudioPlaybackCallback(playbackCallback)
         connection?.close()
         scope.cancel()
         BleScanner.refresh(this)

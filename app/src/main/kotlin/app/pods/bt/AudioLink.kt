@@ -60,6 +60,17 @@ class AudioLink(context: Context) {
         return ok
     }
 
+    /** Best-effort audio disconnect (privileged on stock builds; may be refused). */
+    fun tryDisconnectAudio(device: BluetoothDevice): Boolean {
+        var ok = false
+        for (proxy in listOfNotNull(a2dp, headset)) {
+            ok = ok or runCatching {
+                proxy.javaClass.getMethod("disconnect", BluetoothDevice::class.java).invoke(proxy, device) as Boolean
+            }.getOrDefault(false)
+        }
+        return ok
+    }
+
     /** Bonded devices that look like AirPods: they advertise the AAP service UUID, or are named so. */
     fun bondedAirPods(): List<BluetoothDevice> {
         val aap = ParcelUuid.fromString(AapPackets.SERVICE_UUID)

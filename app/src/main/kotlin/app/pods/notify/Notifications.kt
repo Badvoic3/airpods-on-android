@@ -115,18 +115,18 @@ object Notifications {
         notify(context, POPUP_ID, b.build())
     }
 
-    fun movedAway(context: Context, name: String) = event(context, context.getString(R.string.event_moved, name), connect = true)
+    fun movedAway(context: Context, name: String) = event(context, context.getString(R.string.event_moved, name), connect = true, label = R.string.action_move_back)
 
     fun takeoverFailed(context: Context, name: String) = event(context, context.getString(R.string.event_takeover_failed, name), connect = true)
 
-    private fun event(context: Context, text: String, connect: Boolean) {
+    private fun event(context: Context, text: String, connect: Boolean, label: Int = R.string.action_connect) {
         val b = Notification.Builder(context, CH_EVENTS)
             .setSmallIcon(R.drawable.ic_stat_pods)
             .setContentTitle(text)
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
             .setTimeoutAfter(60_000)
-        if (connect) b.addAction(Notification.Action.Builder(null, context.getString(R.string.action_connect), broadcast(context, ActionReceiver.ACTION_CONNECT)).build())
+        if (connect) b.addAction(Notification.Action.Builder(null, context.getString(label), broadcast(context, ActionReceiver.ACTION_CONNECT)).build())
         notify(context, EVENT_ID, b.build())
     }
 

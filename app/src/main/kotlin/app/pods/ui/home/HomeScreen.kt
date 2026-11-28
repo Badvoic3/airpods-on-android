@@ -41,6 +41,7 @@ import app.pods.aap.ControlCommand
 import app.pods.aap.MicMode
 import app.pods.aap.NoiseMode
 import app.pods.app
+import app.pods.data.ConflictingApps
 import app.pods.data.PopupStyle
 import app.pods.data.SwitchingMode
 import app.pods.state.BatterySource
@@ -68,6 +69,8 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
     val canControl = state.canControl
     var renaming by remember { mutableStateOf(false) }
     var choosingMic by remember { mutableStateOf(false) }
+    var choosingRelease by remember { mutableStateOf(false) }
+    val conflicts = remember { ConflictingApps.installed(app) }
 
     fun bool(cmd: ControlCommand) = state.control(cmd.id)?.let { it == ControlCommand.ON }
 
@@ -76,6 +79,21 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
         contentPadding = PaddingValues(bottom = Space.xxl),
     ) {
         item { Hero(state, onConnect = c::connect) }
+
+        if (conflicts.isNotEmpty()) item {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(Radius.group),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.l),
+            ) {
+                Text(
+                    "${conflicts.joinToString(" and ")} is installed. Only one app can control AirPods at a time — disable or uninstall it if controls don't respond.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(Space.l),
+                )
+            }
+        }
 
         if (state.model.hasAnc) item {
             Column(Modifier.padding(horizontal = Space.l)) {
@@ -162,7 +180,10 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
         }
 
         item {
-            SettingsGroup("Switching", footer = "Your iPhone, iPad and Mac take the AirPods back when you press play on them.") {
+            SettingsGroup(
+                "Switching",
+                footer = "Apple devices only switch automatically between each other. Once this phone lets go, pick your AirPods in Control Center on your iPhone or Mac.",
+            ) {
                 ChoiceRow(
                     "Automatic", SwitchingMode.AUTO, settings.switching == SwitchingMode.AUTO,
                     subtitle = "Switch here when you play something on this phone",
@@ -170,6 +191,15 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
                 ChoiceRow(
                     "Only When I Tap Connect", SwitchingMode.MANUAL, settings.switching == SwitchingMode.MANUAL,
                 ) { m -> app.prefs.update { it.copy(switching = m) } }
+                NavRow(
+                    "Let Go When Paused",
+                    value = if (settings.autoReleaseMinutes == 0) "Never" else "After ${settings.autoReleaseMinutes} min",
+                    subtitle = "Frees your AirPods for your other devices",
+                ) { choosingRelease = true }
+                SwitchRow(
+                    "Let Go When Put in Case", settings.releaseInCase,
+                    { v -> app.prefs.update { it.copy(releaseInCase = v) } },
+                )
             }
         }
 
@@ -209,6 +239,9 @@ fun HomeScreen(onNavigate: (Screen) -> Unit) {
     }
 
     if (renaming) RenameDialog(state.name, onDismiss = { renaming = false }) { c.rename(it); renaming = false }
+    if (choosingRelease) ReleaseDialog(settings.autoReleaseMinutes, onDismiss = { choosingRelease = false }) { m ->
+        app.prefs.update { it.copy(autoReleaseMinutes = m) }; choosingRelease = false
+    }
     if (choosingMic) MicDialog(MicMode.of(state.control(ControlCommand.MIC_MODE.id) ?: 0), onDismiss = { choosingMic = false }) {
         c.setValue(ControlCommand.MIC_MODE, it.code); choosingMic = false
     }
@@ -305,6 +338,22 @@ private fun RenameDialog(current: String, onDismiss: () -> Unit, onSave: (String
         },
         confirmButton = { TextButton(onClick = { onSave(text) }, enabled = valid) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ReleaseDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Let Go When Paused") },
+        text = {
+            Column {
+                listOf(5, 10, 30, 0).forEach { m ->
+                    ChoiceRow(if (m == 0) "Never" else "After $m minutes", m, m == current) { onPick(it) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
     )
 }
 

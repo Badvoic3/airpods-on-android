@@ -10,6 +10,7 @@ A lightweight companion app that makes AirPods (built for AirPods Pro 3, works w
 | Ear detection: pause on removal, resume on re-insert | AAP ear events (BLE fallback) + media keys |
 | Conversation Awareness ducking | AirPods speech events → lowers media like an iPhone |
 | Switch from iPhone/iPad/Mac without re-pairing | Auto-takeover when you press play on Android with the AirPods in your ears, or tap **Connect** |
+| Hand them back | Auto-release after N minutes paused or when both AirPods go in the case; "Moved to another device" notice with **Move back** |
 | Widgets | Battery (2×1/2×2) and Controls (4×1/4×2: battery, noise modes, Connect) |
 | Quick Settings tile, Live Update (Android 16+) | Cycle noise mode, battery in the status chip |
 
@@ -23,7 +24,7 @@ Settings on Android: noise control (Off/Transparency/Adaptive/Noise Cancellation
 
 ## What it can't do
 
-- Join your Apple ID/iCloud. Apple devices won't push the AirPods to Android on their own; Android takes them when *you play something here* (or tap Connect). Apple devices take them back when you play there.
+- Join your Apple ID/iCloud. Apple devices won't push the AirPods to Android on their own; Android takes them when *you play something here* (or tap Connect). Apple devices do **not** take them back on their own (Apple auto-switching only works between devices on the same Apple ID). Pods frees them for you: it releases the AirPods after they've been paused for a while (default 10 min) or put back in the case. Then pick them on the iPhone/Mac in Control Center.
 - The "Moved to Android" banner on iPhone (needs Android to pose as an Apple device — root only).
 - Google's own Fast Pair sheet (Play Services only shows it for registered Fast Pair devices) — the Fast Pair-style popup recreates its look.
 - Firmware updates, Siri, Find My, heart rate, Live Translation.
@@ -65,7 +66,7 @@ The release build is signed with the debug key so it installs directly; use your
 2. Battery matches the iPhone's numbers when connected (exact) and is within 10% when "Nearby".
 3. Taking a bud out pauses Spotify / YouTube Music; putting it back resumes.
 4. Noise mode changes from the app, tile and widget, and the AirPods' echo keeps the UI in sync.
-5. Play on the iPhone moves the AirPods there; play on Android takes them back.
+5. Play on Android takes the AirPods from the iPhone. After pausing for the release time (or casing them), the iPhone can pick them in Control Center.
 6. Idle battery: `adb shell dumpsys batterystats app.pods` shows no wakelocks while disconnected.
 
 Diagnostics (About → Diagnostics) shows the raw advert bytes, model code, learned fingerprint and an AAP packet log. Use it to verify the AirPods Pro 3 model code (`2720` expected) and lid flag on your firmware.
