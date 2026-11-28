@@ -32,9 +32,7 @@ class PodsController(private val appRef: PodsApp) {
     /** Cycles through the modes the user picked (same set the stem press-and-hold uses). */
     fun cycleNoiseMode() {
         val s = repo.state.value
-        val cycle = cycleOrder(appRef.prefs.current.cycleModes)
-        val next = cycle[(cycle.indexOf(s.noiseMode) + 1).mod(cycle.size)]
-        setNoiseMode(next)
+        setNoiseMode(nextMode(s.noiseMode, appRef.prefs.current.cycleModes))
     }
 
     /** Saves the modes to switch between and applies them to the AirPods' press-and-hold too. */
@@ -60,7 +58,7 @@ class PodsController(private val appRef: PodsApp) {
         return ok
     }
 
-    internal fun onAdvert(a: ProximityAdvert) { service?.onAdvert(a) }
+    fun onAdvert(a: ProximityAdvert) { service?.onAdvert(a) }
 
     private fun send(packet: ByteArray): Boolean = service?.send(packet) == true
 }
@@ -68,6 +66,12 @@ class PodsController(private val appRef: PodsApp) {
 /** Display order used everywhere modes are listed or cycled. */
 fun cycleOrder(modes: Set<NoiseMode>): List<NoiseMode> =
     listOf(NoiseMode.OFF, NoiseMode.TRANSPARENCY, NoiseMode.ADAPTIVE, NoiseMode.NOISE_CANCELLATION).filter { it in modes }
+
+/** Next mode after [current] in the user's switch-between set; the first one when [current] isn't in the set. */
+fun nextMode(current: NoiseMode?, modes: Set<NoiseMode>): NoiseMode {
+    val cycle = cycleOrder(modes).ifEmpty { cycleOrder(NoiseMode.entries.toSet()) }
+    return cycle[(cycle.indexOf(current) + 1).mod(cycle.size)]
+}
 
 /** Notification / popup actions. */
 class ActionReceiver : BroadcastReceiver() {

@@ -7,14 +7,18 @@ import app.pods.aap.NoiseMode
 import app.pods.aap.PodsModel
 import app.pods.aap.ProximityAdvert
 import app.pods.aap.toHex
-import app.pods.data.Prefs
+import app.pods.data.SettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /** Single source of truth. Everything (app, popup, widgets, tile, notification) renders [state]. */
-class PodsRepository(private val prefs: Prefs) {
+class PodsRepository(
+    private val prefs: SettingsStore,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val logcat: (String) -> Unit = { android.util.Log.i("Pods", it) },
+) {
 
     private val _state = MutableStateFlow(initial())
     val state: StateFlow<PodsState> = _state.asStateFlow()
@@ -62,7 +66,7 @@ class PodsRepository(private val prefs: Prefs) {
                     // When both buds leave the case it reports "disconnected"; keep the last known level like iOS.
                     case = lvl(Component.CASE) ?: s.battery.case?.copy(charging = false),
                     source = BatterySource.EXACT,
-                    updatedAt = System.currentTimeMillis(),
+                    updatedAt = now(),
                 )
                 s.copy(battery = b)
             }
@@ -90,9 +94,9 @@ class PodsRepository(private val prefs: Prefs) {
     fun optimisticControl(command: ControlCommand, value: Int) = onAap(AapMessage.Control(command.id, intArrayOf(value)))
 
     fun onAdvert(a: ProximityAdvert) {
-        val now = System.currentTimeMillis()
+        val t = now()
         log("Advert: model=%04X L=${a.left} R=${a.right} case=${a.case} lid=${if (a.lidOpen) "open" else "closed"}#${a.lidCounter} inEar=${a.leftInEar}/${a.rightInEar}".format(a.modelCode))
-        lastAdvertAt = now
+        lastAdvertAt = t
         _state.update { s ->
             val model = if (a.model != PodsModel.UNKNOWN) a.model else s.model
             // Exact numbers from a live AAP link always win over 10% steps from adverts.
@@ -101,7 +105,7 @@ class PodsRepository(private val prefs: Prefs) {
                 right = a.right?.let { Level(it, a.rightCharging) },
                 case = a.case?.let { Level(it, a.caseCharging) } ?: s.battery.case,
                 source = BatterySource.NEARBY,
-                updatedAt = now,
+                updatedAt = t,
             )
             val link = when (s.link) {
                 Link.AWAY -> Link.NEARBY
@@ -113,7 +117,7 @@ class PodsRepository(private val prefs: Prefs) {
 
     /** Battery from decrypted adverts (10%-free, exact values) while the AirPods aren't connected to us. */
     fun onNearbyBattery(a: app.pods.aap.BatteryReading?, b: app.pods.aap.BatteryReading?, case: app.pods.aap.BatteryReading?) {
-        lastAdvertAt = System.currentTimeMillis()
+        lastAdvertAt = now()
         _state.update { s ->
             if (s.aapReady) return@update s
             fun lvl(r: app.pods.aap.BatteryReading?) = r?.let { Level(it.percent, it.charging) }
@@ -126,12 +130,12 @@ class PodsRepository(private val prefs: Prefs) {
 
     /** Called periodically by consumers; flips NEARBY back to AWAY when adverts stop. */
     fun expireNearby(maxAgeMs: Long = 5 * 60_000L) {
-        if (System.currentTimeMillis() - lastAdvertAt > maxAgeMs) {
+        if (now() - lastAdvertAt > maxAgeMs) {
             _state.update { if (it.link == Link.NEARBY) it.copy(link = Link.AWAY, nearbyInEar = false) else it }
         }
     }
 
-    fun lastAdvertAgeMs(): Long = if (lastAdvertAt == 0L) Long.MAX_VALUE else System.currentTimeMillis() - lastAdvertAt
+    fun lastAdvertAgeMs(): Long = if (lastAdvertAt == 0L) Long.MAX_VALUE else now() - lastAdvertAt
 
     fun log(direction: String, bytes: ByteArray) = log("$direction ${bytes.toHex()}")
 
@@ -147,7 +151,7 @@ class PodsRepository(private val prefs: Prefs) {
 
     @Synchronized
     fun log(line: String) {
-        android.util.Log.i("Pods", line)
+        logcat(line)
         logTotal++
         _log.update { (it + "${time()}  $line").takeLast(200) }
     }

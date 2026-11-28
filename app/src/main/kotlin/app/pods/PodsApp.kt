@@ -36,7 +36,12 @@ class PodsApp : Application() {
         repository = PodsRepository(prefs)
         controller = PodsController(this)
         popup = PopupController(this)
-        nearby = NearbyBatteryTracker(this)
+        nearby = NearbyBatteryTracker(
+            prefs, repository,
+            onAdvertForService = controller::onAdvert,
+            showPopup = { popup.show(it) },
+            isInteractive = { getSystemService(android.os.PowerManager::class.java).isInteractive },
+        )
         Notifications.createChannels(this)
         WidgetUpdater.start(this)
 

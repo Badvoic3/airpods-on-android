@@ -24,14 +24,23 @@ data class AppSettings(
     val cycleModes: Set<NoiseMode> = setOf(NoiseMode.NOISE_CANCELLATION, NoiseMode.ADAPTIVE, NoiseMode.TRANSPARENCY),
 )
 
+/** Settings and small persisted values the logic depends on; [Prefs] on device, in memory in tests. */
+interface SettingsStore {
+    val settings: StateFlow<AppSettings>
+    val current: AppSettings get() = settings.value
+    fun update(block: (AppSettings) -> AppSettings)
+    var snapshot: String?
+    var irk: ByteArray?
+    var encKey: ByteArray?
+}
+
 /** Plain SharedPreferences exposed as a StateFlow: no extra dependency, synchronous reads for widgets. */
-class Prefs(context: Context) {
+class Prefs(context: Context) : SettingsStore {
     private val sp: SharedPreferences = context.getSharedPreferences("pods", Context.MODE_PRIVATE)
     private val _settings = MutableStateFlow(read())
-    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
-    val current: AppSettings get() = _settings.value
+    override val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
-    fun update(block: (AppSettings) -> AppSettings) {
+    override fun update(block: (AppSettings) -> AppSettings) {
         val next = block(_settings.value)
         if (next == _settings.value) return
         sp.edit().apply {
@@ -65,15 +74,15 @@ class Prefs(context: Context) {
     )
 
     /** Last known battery, so widgets show something sensible after the process restarts. Format: "l,r,c,flags,time". */
-    var snapshot: String?
+    override var snapshot: String?
         get() = sp.getString(K_SNAPSHOT, null)
         set(v) = sp.edit().putString(K_SNAPSHOT, v).apply()
 
     /** AirPods proximity keys (from AAP), used to recognise and decrypt their BLE adverts while disconnected. */
-    var irk: ByteArray?
+    override var irk: ByteArray?
         get() = sp.getString(K_IRK, null)?.let { android.util.Base64.decode(it, android.util.Base64.NO_WRAP) }
         set(v) = sp.edit().putString(K_IRK, v?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }).apply()
-    var encKey: ByteArray?
+    override var encKey: ByteArray?
         get() = sp.getString(K_ENC, null)?.let { android.util.Base64.decode(it, android.util.Base64.NO_WRAP) }
         set(v) = sp.edit().putString(K_ENC, v?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }).apply()
 

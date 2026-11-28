@@ -12,12 +12,9 @@ import app.pods.aap.AapMessage
 import app.pods.aap.AapPackets
 import app.pods.aap.ControlCommand
 import app.pods.aap.EarState
-import app.pods.aap.NoiseMode
 import app.pods.aap.ProximityAdvert
 import app.pods.app
 import app.pods.bt.AapConnection
-import app.pods.media.ConversationDucker
-import app.pods.media.EarDetectionController
 import app.pods.media.MediaControl
 import app.pods.notify.Notifications
 import app.pods.presence.BleScanner
@@ -46,23 +43,21 @@ class PodsService : Service() {
     private val graph get() = app
     private val repo get() = graph.repository
     private val link get() = graph.audioLink
-    private lateinit var media: MediaControl
-    private lateinit var ear: EarDetectionController
-    private lateinit var ducker: ConversationDucker
+    private lateinit var session: AapSession
 
     private var connection: AapConnection? = null
     private var connectJob: Job? = null
-    private var shownPopupThisSession = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        media = MediaControl(this)
-        ear = EarDetectionController(
-            media, { graph.prefs.current.earDetection }, { graph.prefs.current.resumeOnInsert }, log = repo::log,
+        session = AapSession(
+            repo, graph.prefs, MediaControl(this),
+            send = { connection?.write(it) },
+            showPopup = { graph.popup.show(it) },
+            now = android.os.SystemClock::elapsedRealtime,
         )
-        ducker = ConversationDucker(media, { graph.prefs.current.conversationDucking }, log = repo::log)
         startForeground(
             Notifications.STATUS_ID,
             Notifications.status(this, repo.state.value, graph.prefs.current.liveUpdate),
@@ -148,28 +143,12 @@ class PodsService : Service() {
         }
     }
 
-    /**
-     * The AirPods only stream battery and ear-detection events to the device that owns the connection.
-     * When an Apple device was used last, it still owns it until we claim it.
-     */
-    private fun afterAapOpen(d: android.bluetooth.BluetoothDevice) {
-        if (link.isAudioConnected(d)) {
-            connection?.write(AapPackets.control(ControlCommand.OWNS_CONNECTION, 0x01))
-            connection?.requestNotifications()
-        }
-        if (graph.prefs.irk == null || graph.prefs.encKey == null) {
-            connection?.write(AapPackets.requestProximityKey(AapPackets.KEY_IRK))
-            connection?.write(AapPackets.requestProximityKey(AapPackets.KEY_ENC))
-        }
-        val mask = NoiseMode.maskOf(graph.prefs.current.cycleModes)
-        connection?.write(AapPackets.control(ControlCommand.LISTENING_MODE_CONFIGS, mask))
-    }
+    private fun afterAapOpen(d: android.bluetooth.BluetoothDevice) = session.onOpened(link.isAudioConnected(d))
 
     private fun onAapClosed(err: Throwable?) {
         connection = null
         repo.setAapReady(false)
-        ducker.restore()
-        ear.reset()
+        session.onClosed()
         repo.log("AAP closed ${err?.message ?: ""}")
         val d = device
         if (d != null && link.isAudioConnected(d)) {
@@ -177,32 +156,12 @@ class PodsService : Service() {
         }
     }
 
-    private fun handle(msg: AapMessage) {
-        repo.onAap(msg)
-        when (msg) {
-            is AapMessage.EarDetection -> {
-                ear.onEarState(msg.primary, msg.secondary)
-            }
-            is AapMessage.Conversation -> ducker.onSpeech(msg.level)
-            is AapMessage.Control -> if (msg.command == ControlCommand.LISTENING_MODE) ducker.onModeChange(msg.value)
-            is AapMessage.ProximityKeys -> {
-                msg.keys[AapPackets.KEY_IRK]?.let { graph.prefs.irk = it }
-                msg.keys[AapPackets.KEY_ENC]?.let { graph.prefs.encKey = it }
-                repo.log("Proximity keys stored: ${msg.keys.keys.joinToString { "%02X".format(it) }}")
-            }
-            is AapMessage.Battery -> if (!shownPopupThisSession && repo.state.value.link == Link.CONNECTED) {
-                shownPopupThisSession = true
-                graph.popup.show(PopupReason.CONNECTED)
-            }
-            else -> Unit
-        }
-    }
+    private fun handle(msg: AapMessage) = session.handle(msg)
 
     /** BLE-only fallback for phones without L2CAP: ear detection from adverts while audio is connected. */
     fun onAdvert(a: ProximityAdvert) {
-        if (connection?.isOpen == true || repo.state.value.link != Link.CONNECTED) return
-        fun s(inEar: Boolean) = if (inEar) EarState.IN_EAR else EarState.OUT_OF_EAR
-        ear.onEarState(s(a.leftInEar), s(a.rightInEar))
+        if (connection?.isOpen == true) return
+        session.onAdvertWithoutAap(a)
     }
 
     /**
@@ -242,7 +201,7 @@ class PodsService : Service() {
     private fun shutdown() {
         connection?.close()
         connection = null
-        ducker.restore()
+        session.onClosed()
         repo.setLink(if (graph.prefs.current.deviceAddress == null) Link.NOT_SET_UP else Link.NEARBY)
         repo.persistSnapshot()
         stopForeground(STOP_FOREGROUND_REMOVE)

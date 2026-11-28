@@ -63,6 +63,24 @@ The release build is signed with the debug key so it installs directly; use your
 - `app/…/media` — ear detection, conversation ducking.
 - `app/…/ui` — Compose app, popups, Glance widgets, QS tile.
 
+## Tests
+
+```bash
+./gradlew :aap:test :app:testDebugUnitTest
+```
+
+- **Protocol** (`aap/src/test`): packet bytes, parser, encrypted advert decoding.
+- **App logic** (`app/src/test`): ear detection, Conversation Awareness ducking, battery state, nearby battery and lid popup, the AirPods session, battery rings and bud grouping, noise-mode cycling.
+- **Real-world scenarios** (`RealWorldScenariosTest`): `FakeAirPods` answers the app byte for byte the way the firmware does, and each test plays out a day: first connection, morning commute, switching from an iPhone, one bud while the other charges, skipping Adaptive, link loss mid-conversation, restart with cached battery, low battery.
+
+On the phone (AirPods connected; tests that need them are skipped otherwise; anything changed is put back):
+
+```bash
+./gradlew :app:connectedDebugAndroidTest
+```
+
+They check the app launches, the widgets are registered, both popups render, the control link and exact battery come up, proximity keys are stored, every noise mode and the Conversation Awareness toggle are echoed by the AirPods, and the switch-between set reaches them. What still needs a person (ears, talking, opening the lid) is in **Diagnostics → Run Guided Test**.
+
 ## On-device checklist
 
 1. The popup appears within about 1–2 s of opening the case near the phone.

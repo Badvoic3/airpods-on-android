@@ -8,7 +8,7 @@ import app.pods.aap.EarState
  * - Listening with one AirPod and take it out → pause; put it back → resume.
  */
 class EarDetectionController(
-    private val media: MediaControl,
+    private val media: Player,
     private val enabled: () -> Boolean,
     private val resumeEnabled: () -> Boolean,
     private val now: () -> Long = System::currentTimeMillis,

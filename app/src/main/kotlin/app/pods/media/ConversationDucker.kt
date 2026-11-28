@@ -1,6 +1,5 @@
 package app.pods.media
 
-import android.media.AudioManager
 import android.os.SystemClock
 import app.pods.aap.NoiseMode
 import app.pods.aap.SpeechLevel
@@ -14,9 +13,11 @@ import app.pods.aap.SpeechLevel
  *  - AirPods Pro 3 seen on this project only send "normal" (08/09) levels, but switch themselves to
  *    Transparency while you talk and back afterwards, with a 0x4B message right before each switch.
  *    A Transparency switch preceded by 0x4B is therefore speech; stem presses and our own commands don't send 0x4B.
+ *    The 0x4B that trails each switch (milliseconds after it) doesn't count, so a stem press right after a
+ *    conversation isn't mistaken for speech.
  */
 class ConversationDucker(
-    private val media: MediaControl,
+    private val media: Player,
     private val enabled: () -> Boolean,
     private val log: (String) -> Unit = {},
     private val now: () -> Long = SystemClock::elapsedRealtime,
@@ -26,9 +27,11 @@ class ConversationDucker(
     private var savedVolume: Int? = null
     private var reason: Reason? = null
     private var lastSignalAt = Long.MIN_VALUE / 2
+    private var lastModeAt = Long.MIN_VALUE / 2
 
     fun onSpeech(level: SpeechLevel) {
-        lastSignalAt = now()
+        val t = now()
+        if (t - lastModeAt > TRAILING_MS) lastSignalAt = t
         when (level) {
             SpeechLevel.STARTED_SPEAKING, SpeechLevel.STILL_SPEAKING -> duck(Reason.LEVEL)
             SpeechLevel.STOPPED_SPEAKING -> restore()
@@ -40,7 +43,10 @@ class ConversationDucker(
 
     /** Listening mode reported by the AirPods (raw 0x0D value). */
     fun onModeChange(code: Int) {
-        val fromAirPods = now() - lastSignalAt <= SIGNAL_WINDOW_MS
+        val t = now()
+        val fromAirPods = t - lastSignalAt <= SIGNAL_WINDOW_MS
+        lastSignalAt = Long.MIN_VALUE / 2
+        lastModeAt = t
         when {
             code == NoiseMode.TRANSPARENCY.code && fromAirPods -> duck(Reason.MODE)
             code != NoiseMode.TRANSPARENCY.code && reason == Reason.MODE -> restore()
@@ -49,13 +55,12 @@ class ConversationDucker(
 
     private fun duck(why: Reason) {
         if (!enabled() || savedVolume != null || !media.isPlaying) return
-        val audio = media.audio
-        val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val current = media.volume
         val target = (current * 0.25f).toInt().coerceAtLeast(1)
         if (target >= current) return
         savedVolume = current
         reason = why
-        audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        media.volume = target
         log("Conversation: ducked media $current → $target (${why.name.lowercase()})")
     }
 
@@ -63,11 +68,12 @@ class ConversationDucker(
         val v = savedVolume ?: return
         savedVolume = null
         reason = null
-        media.audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
+        media.volume = v
         log("Conversation: restored volume $v")
     }
 
     private companion object {
         const val SIGNAL_WINDOW_MS = 2_500L
+        const val TRAILING_MS = 500L
     }
 }
